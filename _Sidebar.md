@@ -11,5 +11,5 @@
 
 **Help**
 - [Troubleshooting](Troubleshooting)
-- [Roadmap](https://github.com/boudou/StrataKB/blob/main/docs/IMPROVEMENTS.md)
+- [Roadmap](https://github.com/boudou/StrataKB#roadmap)
 - [Changelog](https://github.com/boudou/StrataKB/blob/main/CHANGELOG.md)

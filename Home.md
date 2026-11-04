@@ -23,4 +23,4 @@ flowchart LR
 - **[Roles and Audit](Roles-and-Audit)**: who can do what, what gets logged, and how personal data is handled
 - **[Troubleshooting](Troubleshooting)**: common problems and how to fix them
 
-Source code, issues and the roadmap: https://github.com/boudou/StrataKB
+Source code and issues: https://github.com/boudou/StrataKB. Next up, in the [roadmap](https://github.com/boudou/StrataKB#roadmap): answers you can prove, with every quote and fact checked against its source.
