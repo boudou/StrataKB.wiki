@@ -30,6 +30,23 @@ Scanned PDFs have no text layer and come back empty. OCR is on the [roadmap](htt
 1. `strata_create_knowledge_layer` with a `name`, a `display_name` and a `description`.
 2. `strata_ingest_documents` with the layer name and an absolute path to a file or folder.
 
+Run `strata_ingest_documents` again after you edit the documents. It syncs the folder and re-embeds only what changed:
+
+```mermaid
+flowchart LR
+    f["Each file<br/>in the folder"] --> h{"Same content<br/>as last time?"}
+    h -->|"yes"| s["Skip"]
+    h -->|"new"| a["Add"]
+    h -->|"changed"| u["Replace its chunks"]
+    g["Tracked file no longer<br/>in the folder"] --> r["Remove its chunks"]
+```
+
+- Other folders ingested into the same layer are left alone, and ingesting a single file never removes anything.
+- A file that fails to parse keeps its previous chunks and is listed under `errors`.
+- The response reports `files_added`, `files_updated`, `files_unchanged` and `files_removed`.
+- "Same content" means the same bytes. A change of the layer's `chunk_config` or of the embedding model is not detected: pass `replace_all=True` to rebuild the whole layer.
+- Sources are stored by their path relative to the folder, for example `guides/readme.md`.
+
 **From a preset**, which you can keep under version control and rebuild at any time:
 
 ```yaml

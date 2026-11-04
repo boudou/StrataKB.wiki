@@ -33,6 +33,10 @@ The `db/*.sql` scripts run only when the data volume is created. If you started 
 docker compose exec -T postgres psql -U strata -d strata -f /docker-entrypoint-initdb.d/02_learning.sql
 ```
 
+## An older layer lost a folder after upgrading
+
+A layer ingested by a version before file tracking is rebuilt on its next ingestion, and that run keeps only the folder it ingests. Ingest each of the layer's other folders once more. Applying a preset rebuilds every folder, so preset layers are not affected. The server adds the tracking table to an existing database by itself at startup; if its database user may not change the schema, the error names the SQL file to run as the database owner.
+
 ## A PDF ingested but returns nothing
 
 The PDF is probably scanned, so it has no text layer. Run it through an OCR tool such as `ocrmypdf` and ingest the result.
