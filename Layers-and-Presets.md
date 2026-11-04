@@ -2,30 +2,117 @@
 
 A **knowledge layer** holds the documents of one domain: a standard, a product's documentation, a team's runbooks. Each layer has its own chunk settings, its own routing patterns and a description. Searches can target one layer, several, or none. With none, the question is routed by each layer's patterns.
 
+There are three ways to build a layer:
+
+| Way | Best for |
+| --- | --- |
+| [`stratakb add <folder>`](#add-a-folder) | One folder, one layer, from a terminal. The quickest |
+| [From your MCP client](#from-your-mcp-client) | No shell at hand |
+| [A preset](#presets) | A layer you keep under version control, with routing patterns and several source folders |
+
+## Add a folder
+
+```bash
+uv run stratakb add path/to/docs                      # create the layer, or sync it
+uv run stratakb add path/to/docs --name team_docs     # pick the layer name
+uv run stratakb add path/to/docs --json               # the report as JSON, for scripts
+```
+
+It creates one layer for the folder, named after it, and ingests what it finds. The description comes from the folder's README unless you pass `--description`. One folder belongs to at most one layer.
+
+**Running it again syncs the folder**: it re-embeds only the files that changed, adds new ones and removes files that were deleted.
+
+```mermaid
+flowchart LR
+    cmd["stratakb add &lt;folder&gt;"] --> plan["Plan: which layer,<br/>which files, what changed"]
+    plan -->|"broad path or<br/>large run"| ask{"Confirmed?<br/>prompt, --allow-broad, --yes"}
+    ask -->|"no"| stop["Refuse, nothing written<br/>(exit 2)"]
+    ask -->|"yes"| apply
+    plan -->|"otherwise"| apply["Create or sync the layer,<br/>ingest, audit"]
+    apply --> report["Report and exit code"]
+```
+
+### Which files it reads
+
+1. **Selection.** Inside a git work tree, the list comes from git: tracked files plus untracked files that git does not ignore; submodules are left out. Elsewhere the folder is walked and only the root `.gitignore` applies (the report notes nested ones it did not apply). In both cases it leaves out symbolic links, hidden files and folders (names starting with `.`), and the folders `node_modules`, `venv`, `__pycache__`, `dist`, `build`, `target`, `site-packages`, `bower_components` and `vendor`.
+2. **`.strataignore`.** A `.strataignore` in the folder's root, in `.gitignore` syntax, excludes more. A `!` pattern there brings back a path the built-in list left out.
+3. **Policy.** Each remaining file is checked before it is opened; the first match wins:
+
+| Reason | Skipped when |
+| --- | --- |
+| `secret` | The name looks like a secret (see [Secret names](#secret-names)) |
+| `path_too_long` | The path inside the folder is longer than 500 characters |
+| `build_file` | A lock file or tool config (`package-lock.json`, `uv.lock`, `go.sum`, `tsconfig*.json`, `requirements*.txt`, `*.min.js` ...) or a CI workflow in `.github/workflows/` |
+| `code` | Source code (`.py`, `.js`, `.ts`, `.java`, `.go`, `.rs`, `.sql`, `.sh`, `.css` ...) |
+| `unsupported` | No parser for the format (see [Supported formats](#supported-formats)) |
+| `too_large` | Bigger than `--max-file-size` megabytes (default 50) |
+
+The report lists every skipped and excluded file with its reason.
+
+### Confirmations
+
+Some runs need a yes first. At a terminal the command asks; in a script it refuses, writes nothing, and names the flag.
+
+| Run | Flag |
+| --- | --- |
+| A drive root, your home folder, a folder above it, or a system folder | `--allow-broad` |
+| Adds, updates or removes more than 2,000 files, adds or updates more than 500 MB, or removes at least 10 files that are more than half of the layer's files | `--yes` |
+
+### Exit codes
+
+| Code | Means |
+| --- | --- |
+| `0` | Done |
+| `1` | Some files failed (the rest are stored), or an unexpected error (`internal_error`) |
+| `2` | Refused or a usage error; nothing written |
+| `3` | The database is unreachable, or its schema can't be updated |
+| `130` | Interrupted; stored files stay, and the next run carries on |
+
+`stratakb add` has no role check: whoever can reach the database with `DATABASE_URL` can add a folder. Each run writes one audit entry; see [Roles and Audit](Roles-and-Audit#audit-log).
+
+## Secret names
+
+Files whose names look like secrets are skipped without being opened, on every route: `stratakb add`, `strata_ingest_documents` and presets. A file of that kind that was ingested earlier is removed. The names are matched case-insensitively:
+
+| Kind | Patterns |
+| --- | --- |
+| Environment files | `.env`, `.env.*` (but not `.env.example`) |
+| Keys and certificates | `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*` |
+| Password stores and tool credentials | `*.kdbx`, `.npmrc`, `.pypirc`, `.netrc`, `kubeconfig*`, `*service-account*.json` |
+| Anything named after secrets | `*secret*`, `*credential*`, for example `client_secret.json` or `secrets.yaml` |
+
+> **Check what you add.** A document in a document format (`.md`, `.rst`, `.adoc`, `.txt`) whose name only mentions secrets or credentials, such as `credentials.txt` or `secrets.md`, **is ingested** on purpose, so that a guide *about* credentials can be found. The name check cannot see what such a file contains. Keep real secrets out of the folders you add, or list them in `.strataignore`.
+
 ## Supported formats
 
 | Format | Split along |
 | --- | --- |
 | PDF | Pages, then size |
-| DOCX | Paragraphs; tables become text rows |
-| Markdown, HTML | H1 to H3 sections |
-| CSV | One chunk per row, each value labelled with its column header |
+| DOCX | Paragraphs, then tables as text rows, grouped into about 3,000 characters, then size |
+| Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections |
+| Plain text: `.txt`, `.rst`, `.adoc` | Size |
+| CSV | One chunk per row (the first 10,000 rows), each value labelled with its column header |
 | JSON | One readable text per file, then size |
 | XSD | One chunk per complex type or element group |
+| XML (other than XSD) | One readable text per file, then size |
 | OpenAPI and AsyncAPI YAML | One chunk per operation |
+| Other YAML | One text per file, then size |
 
-Every chunk is prefixed with `[layer > file > section]` before it is embedded, so a passage keeps its context.
+Every chunk is prefixed with `[layer > file > Page N]` before it is embedded, so a passage keeps its context. For formats split by section, N is the section's number.
 
 ```mermaid
 flowchart LR
-    f["Files"] --> p["Parse<br/>per format"] --> c["Chunk"] --> x["Prefix<br/>[layer > file > section]"] --> e["Embed"] --> v[("pgvector")]
+    f["Files"] --> p["Parse<br/>per format"]
+    p -->|"no text"| s["Skip"]
+    p --> c["Chunk"] --> x["Prefix<br/>[layer > file > Page N]"] --> e["Embed"] --> v[("pgvector")]
 ```
 
-Scanned PDFs have no text layer and come back empty. OCR is on the [roadmap](https://github.com/boudou/StrataKB/blob/main/docs/IMPROVEMENTS.md).
+- Empty files and files with no text are skipped (`no_text`), not reported as failures.
+- A PDF that looks scanned (fewer than half its pages have text, or under 200 characters per page on average) is stored for the text it has and **flagged** with `probably_scanned`. Run it through an OCR tool such as `ocrmypdf` and ingest the result. Built-in OCR is on the [roadmap](https://github.com/boudou/StrataKB#roadmap).
 
-## Two ways to build a layer
+## From your MCP client
 
-**From your MCP client**, as an admin:
+As an admin:
 
 1. `strata_create_knowledge_layer` with a `name`, a `display_name` and a `description`.
 2. `strata_ingest_documents` with the layer name and an absolute path to a file or folder.
@@ -34,20 +121,26 @@ Run `strata_ingest_documents` again after you edit the documents. It syncs the f
 
 ```mermaid
 flowchart LR
-    f["Each file<br/>in the folder"] --> h{"Same content<br/>as last time?"}
+    f["Each file<br/>in the folder"] --> n{"Secret-looking<br/>name?"}
+    n -->|"yes"| k["Skip, never opened"]
+    n -->|"no"| h{"Same content<br/>as last time?"}
     h -->|"yes"| s["Skip"]
     h -->|"new"| a["Add"]
     h -->|"changed"| u["Replace its chunks"]
     g["Tracked file no longer<br/>in the folder"] --> r["Remove its chunks"]
 ```
 
-- Other folders ingested into the same layer are left alone, and ingesting a single file never removes anything.
-- A file that fails to parse keeps its previous chunks and is listed under `errors`.
-- The response reports `files_added`, `files_updated`, `files_unchanged` and `files_removed`.
+- Other folders ingested into the same layer are left alone. Ingesting a single file never removes other files; it removes that file only when it is now empty or has a secret-looking name.
+- A file that fails to parse keeps its previous chunks and is listed under `errors`; the rest of the run carries on.
+- The response reports `files_added`, `files_updated`, `files_unchanged`, `files_removed`, `files_skipped` and `files_flagged`.
 - "Same content" means the same bytes. A change of the layer's `chunk_config` or of the embedding model is not detected: pass `replace_all=True` to rebuild the whole layer.
 - Sources are stored by their path relative to the folder, for example `guides/readme.md`.
 
-**From a preset**, which you can keep under version control and rebuild at any time:
+This route and presets read every file in a supported format and skip only secret names and files with no text. The rest of the policy above (build files, code, size, path length, `.strataignore`, the built-in folder list) applies to `stratakb add` only.
+
+## Presets
+
+A preset is a YAML file you can keep under version control and rebuild at any time:
 
 ```yaml
 name: runbooks
@@ -71,11 +164,11 @@ uv run python scripts/apply_preset.py presets/runbooks.yaml              # build
 uv run python scripts/apply_preset.py presets/runbooks.yaml --docs-root /srv/docs
 ```
 
-The `strata_apply_preset` tool does the same from a client. **Applying a preset again rebuilds the layer from scratch.** Folders that are missing are skipped and reported with their `download` link.
+The `strata_apply_preset` tool does the same from a client. **Applying a preset again deletes the layer's chunks and ingests every source again.** The layer's description, `chunk_config` and `routing_patterns` are set only when the layer is created; to change them, delete the layer with `strata_delete_knowledge_layer` and apply the preset again. Folders that are missing are skipped and reported with their `download` link.
 
 ```mermaid
 flowchart TD
-    y["preset.yaml"] --> l["Create or replace the layer"]
+    y["preset.yaml"] --> l["Create the layer if it is new,<br/>then clear its chunks"]
     l --> s{"For each source:<br/>folder exists?"}
     s -->|yes| i["Ingest"]
     s -->|no| k["Skip, report the download link"]
@@ -87,7 +180,7 @@ The description is used twice: it tells people what the layer holds, and it tell
 
 ## Routing patterns
 
-Routing patterns are Python regular expressions, matched without regard to case. Write them for the words that only appear in questions about that layer, such as identifiers, product names and acronyms. Patterns that match common words send every question to the layer. You can check routing by asking a question without `layers` and looking at which layers the response lists.
+Routing patterns are Python regular expressions, matched without regard to case. Write them for the words that only appear in questions about that layer, such as identifiers, product names and acronyms. Patterns that match common words send every question to the layer. You can check routing by asking a question without `layers` and looking at which layers the response lists. A layer made with `stratakb add` has no routing patterns; use a preset when you want them.
 
 ```mermaid
 flowchart LR
@@ -100,8 +193,25 @@ flowchart LR
 
 ## Examples
 
-The repository ships two presets: `examples/sepa/` and `examples/iso20022/`. The SEPA preset includes a 12-code sample, so it works before you download anything. [examples/README.md](https://github.com/boudou/StrataKB/blob/main/examples/README.md) lists where to download the full documents.
+The repository ships three presets:
+
+| Preset | What it holds |
+| --- | --- |
+| `examples/peps/` | Python Enhancement Proposals. The quickest to try: git fetches eight PEPs in a few seconds, with no account |
+| `examples/sepa/` | SEPA payments. Includes a 12-code sample, so it works before you download anything |
+| `examples/iso20022/` | ISO 20022 messaging. Needs the downloaded schemas and documents |
+
+To try the PEPs:
+
+```bash
+git clone --depth 1 --filter=blob:none --sparse https://github.com/python/peps.git examples/peps/source
+git -C examples/peps/source sparse-checkout set --no-cone /peps/pep-0008.rst /peps/pep-0020.rst /peps/pep-0257.rst /peps/pep-0484.rst /peps/pep-0572.rst /peps/pep-0634.rst /peps/pep-0695.rst /peps/pep-0723.rst
+uv run python scripts/apply_preset.py examples/peps/preset.yaml --dry-run   # parse only, no database
+uv run python scripts/apply_preset.py examples/peps/preset.yaml             # create the layer and ingest
+```
+
+In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of the `sparse-checkout` command. Then ask from your client, for example *"How long should a line of Python be?"*. [examples/README.md](https://github.com/boudou/StrataKB/blob/main/examples/README.md) has the PEPs options (all PEPs, updates, using `stratakb add` instead) and lists where to download the SEPA rulebooks and ISO 20022 documents.
 
 ## Changing the embedding model
 
-Update `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS`, then re-embed each layer. Re-embedding uses the stored chunk text, so the source files don't need to be parsed again. The dimensions must match the `vector(...)` column in `db/01_init.sql`.
+Update `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` (and `EMBEDDING_BASE_URL` for a model server), then re-embed each layer with `vector_store.re_embed_layer()`. Re-embedding uses the stored chunk text, so the source files don't need to be parsed again. Re-embed even when the dimensions match: vectors from two models cannot be compared. The dimensions must match the `vector(...)` column; `strata_admin_health` reports a column of another size under `embedding`.

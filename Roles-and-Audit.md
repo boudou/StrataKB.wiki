@@ -15,13 +15,15 @@ flowchart LR
 | `operator` | Everything above, plus run read-only SQL (`strata_db_query`) and see query plans (`strata_db_explain`) |
 | `admin` | Everything above, plus create, ingest, rebuild and delete layers, reset learning, read the audit log and manage users |
 
-A user is created the first time they connect, with the role from `STRATA_ROLE`. An admin can change it with `strata_admin_update_role` and list users with `strata_admin_list_users`.
+A user record is created the first time `strata_whoami` is called, with the role from `STRATA_ROLE`. Tool access always follows `STRATA_ROLE`; `strata_admin_update_role` changes only the stored role, and `strata_admin_list_users` lists the records.
 
 **On the stdio transport, roles separate duties; they don't enforce security.** Whoever starts the server sets `STRATA_ROLE`. For real limits, give each person a database user with only the PostgreSQL privileges they need. [SECURITY.md](https://github.com/boudou/StrataKB/blob/main/SECURITY.md) has the details.
 
+The `stratakb add` command has no role check: whoever can reach the database with `DATABASE_URL` can add a folder.
+
 ## Audit log
 
-Searches and every change to data are written to `strata_core.audit_log`, with the user, the tool, the parameters and the time. Admins query it with `strata_admin_audit_log`:
+Searches and changes to layers and documents are written to `strata_core.audit_log`, with the user, the tool, the parameters and the time. Feedback (`strata_feedback`) and learning resets (`strata_reset_learning`) are not audited yet. Admins query it with `strata_admin_audit_log`:
 
 ```
 strata_admin_audit_log(user_id="alice", from_date="2026-11-01", limit=50)
@@ -30,15 +32,43 @@ strata_admin_audit_log(tool_name="strata_delete_knowledge_layer")
 
 Parameters that look like secrets, such as API keys and passwords, are redacted before they are written.
 
+Each `stratakb add` run writes one entry with the tool name `cli:add`, the folder, the run id and the counts per outcome (no file names). Its user is `STRATA_USER` when you set it, otherwise `os:` plus your login name, a name nobody verified.
+
 ## Read-only SQL
 
-`strata_db_query` and `strata_db_explain` run each statement in a read-only transaction that is always rolled back. Point `READONLY_DATABASE_URL` at the `strata_readonly` role from `db/03_readonly_role.sql`. That role can only `SELECT` from the StrataKB schemas. On a superuser connection, a read-only transaction can still call file-reading functions such as `pg_read_file()`.
+`strata_db_query` and `strata_db_explain` run each statement in a read-only transaction that is always rolled back. They never run as the owner role:
+
+```mermaid
+flowchart TD
+    s["Server starts"] --> u{"READONLY_DATABASE_URL<br/>set?"}
+    u -->|"no"| off["SQL tools not offered"]
+    u -->|"yes"| c{"Is that role safe?"}
+    c -->|"superuser, privileged,<br/>or can't be checked"| off
+    c -->|"yes"| on["SQL tools offered"]
+```
+
+- The tools are registered only when `READONLY_DATABASE_URL` is set.
+- At startup the server removes them again when that role is a superuser, a member of a superuser role, a member of `pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program` or `pg_signal_backend`, or cannot be checked (for example, the database is unreachable; restart the server once it is up). The Docker `strata` user is a superuser, so it is refused.
+- `strata_admin_health` says which applies under `sql_tools`.
+
+Point `READONLY_DATABASE_URL` at the `strata_readonly` role from `db/03_readonly_role.sql`. That role can read four tables only:
+
+| Table | Holds |
+| --- | --- |
+| `strata_core.knowledge_layers` | Layers and their settings |
+| `strata_core.ingestion_runs` | Ingestion history |
+| `strata_core.ingested_files` | The files tracked per layer |
+| `strata_vectors.chunks` | The chunks and their vectors |
+
+It cannot read the audit log, the users table or anything in `strata_learning`, and a table added later needs a `GRANT` by name. Existing databases get these grants when the server starts.
 
 ## Personal data
 
 - **Logs** (stderr, JSON): IBANs and card numbers are masked.
 - **Stored queries** (learning): IBANs, BICs and account numbers are replaced with placeholders, unless `LEARNING_STORE_RAW_QUERIES=true`.
 - **Documents**: ingested text is stored as is. Don't ingest documents that hold personal data you aren't allowed to keep.
+- **Secret files**: files whose names look like secrets (`.env`, keys, certificates, credentials) are never opened or ingested. A document named after secrets, such as `credentials.txt`, is still ingested, so check what you add; see [Secret names](Layers-and-Presets#secret-names).
+- **Where data goes**: by default nothing leaves this machine except to the database and your client. See [Where your data goes](Installation#where-your-data-goes) and `STRATA_LOCAL_ONLY`.
 
 ## Untrusted content
 

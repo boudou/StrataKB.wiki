@@ -1,6 +1,7 @@
 **[Home](Home)**
 
 **Getting started**
+- [Quick start](Home#quick-start)
 - [Installation](Installation)
 - [Connecting a Client](Connecting-a-Client)
 
@@ -11,5 +12,6 @@
 
 **Help**
 - [Troubleshooting](Troubleshooting)
+- [Glossary](Glossary)
 - [Roadmap](https://github.com/boudou/StrataKB#roadmap)
 - [Changelog](https://github.com/boudou/StrataKB/blob/main/CHANGELOG.md)

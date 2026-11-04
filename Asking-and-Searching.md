@@ -12,9 +12,9 @@ flowchart TD
 | | `strata_ask` | `strata_search` |
 | --- | --- | --- |
 | Use it for | Questions in plain language | Exact terms and identifiers: `pacs.008`, `AC04`, an error code |
-| Query rewriting | Yes, when `ANTHROPIC_API_KEY` is set | No |
+| Query rewriting | Yes, when a provider is set up (see [Query rewriting](#query-rewriting)) | No |
 | Searches | Several in parallel, one per rewritten query | One |
-| Reranking | Cross-encoder | No |
+| Reranking | Cross-encoder (`RERANKING_ENABLED`, on by default) | No |
 | Default results | 10 per query | 5 |
 | Filters | `layers` | `layers`, `metadata_filter` |
 
@@ -36,7 +36,7 @@ flowchart TD
     par --> cache
     rrf --> dd["Deduplicate"]
     cache -->|yes| dd
-    dd --> rr["Cross-encoder rerank"]
+    dd --> rr["Cross-encoder rerank<br/>(unless RERANKING_ENABLED=false)"]
     rr --> out["Chunks + sources + confidence"]
 ```
 
@@ -48,11 +48,34 @@ flowchart TD
 
 - `layers`: a list of layer names. Leave it out to let routing choose.
 - `top_k`: 1 to 50. Keep it low; large results fill the client's context.
-- `metadata_filter`: exact matches on chunk metadata, for example `{"doc_type": "pdf"}`.
+- `metadata_filter`: exact matches on chunk metadata, such as `page` and `total_pages`, for example `{"page": "3"}`.
+
+## Query rewriting
+
+`strata_ask` can turn a question into several searches in the layer's own terms. A language model does the rewriting, and only when a provider is set up; otherwise the question is searched as written. A rewrite proven by earlier use skips the model (see [What the server learns](#what-the-server-learns)).
+
+| Provider | Settings | What leaves this machine |
+| --- | --- | --- |
+| `anthropic` (the default) | `ANTHROPIC_API_KEY`; `QUERY_REWRITE_MODEL` is optional | Questions and layer descriptions, to Anthropic |
+| `openai_compatible` | `QUERY_REWRITE_PROVIDER=openai_compatible`, `QUERY_REWRITE_BASE_URL` (ending in `/v1`) and `QUERY_REWRITE_MODEL`; `QUERY_REWRITE_API_KEY` only if the endpoint asks for one | Questions and layer descriptions, to that endpoint |
+
+The `openai_compatible` provider works with any endpoint that speaks the OpenAI chat API, such as Ollama, LM Studio, vLLM, Azure OpenAI or Groq. `QUERY_REWRITE_MODEL` must name a model the endpoint serves; `OPENAI_API_KEY` is never sent there. For a local Ollama:
+
+```bash
+ollama pull llama3.2
+```
+
+```bash
+QUERY_REWRITE_PROVIDER=openai_compatible
+QUERY_REWRITE_BASE_URL=http://127.0.0.1:11434/v1
+QUERY_REWRITE_MODEL=llama3.2
+```
+
+Small models often wrap their answer in prose or a code fence; StrataKB takes the first JSON list of strings from the reply. When a reply has none, the question is searched as written and the server logs `query_rewrite_json_error`. With `STRATA_LOCAL_ONLY=true` only an endpoint on this machine is allowed; see [Where your data goes](Installation#where-your-data-goes).
 
 ## Confidence
 
-Each response carries a confidence level based on the similarity scores:
+Each `strata_ask` response carries a confidence level, based on the reranker's scores (or the similarity scores when reranking is off):
 
 ```mermaid
 flowchart TD
@@ -72,7 +95,7 @@ Treat `low` as "the knowledge base probably doesn't cover this".
 
 ## Feedback
 
-Every response has an `interaction_id`. Pass it to `strata_feedback` to say how the results did:
+With learning on (`LEARNING_ENABLED`, the default), every response has an `interaction_id`. Pass it to `strata_feedback` to say how the results did:
 
 ```
 strata_feedback(interaction_id, helpful=True)

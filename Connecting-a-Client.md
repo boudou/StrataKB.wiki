@@ -8,12 +8,12 @@ sequenceDiagram
     participant S as StrataKB
     participant D as PostgreSQL
     C->>S: start subprocess (uv run python -m stratakb)
-    S->>D: connect
-    S->>S: load embedding model (downloads on first run)
+    S->>D: connect, update the schema
     C->>S: initialize, tools/list
-    S-->>C: strata_* tools
+    S-->>C: strata_* tools (answered at once)
+    S->>S: load embedding model in the background
     C->>S: tools/call strata_ask
-    S->>D: hybrid search
+    S->>D: hybrid search (waits for the model if still loading)
     S-->>C: chunks, sources, confidence
 ```
 
@@ -39,26 +39,49 @@ Add an entry like this to your client's MCP configuration. Many clients read a p
 ```
 
 - Replace `/path/to/StrataKB` with the folder you cloned.
-- `STRATA_USER` is the name that appears in the audit log. A user is created on first connection.
+- `python -m stratakb` and the `stratakb` command start the same server; `"args": ["run", "--directory", "/path/to/StrataKB", "stratakb"]` works too.
+- `STRATA_USER` is the name that appears in the audit log. The user record is created the first time `strata_whoami` is called.
 - `STRATA_ROLE` is `viewer`, `operator` or `admin`. See [Roles and Audit](Roles-and-Audit).
+- Leave out `READONLY_DATABASE_URL` if you don't need the SQL tools; without it they are not offered.
 - Keep this file out of version control if it holds real passwords.
 
 ## Startup time
 
-At startup the server connects to the database and loads the embedding model. On the first run the model also downloads. If your client gives up before the server is ready, raise its MCP startup timeout, or run one search from the command line first so the model is cached.
+The server answers the client at once: it connects to the database, updates the schema if needed, and then loads the embedding model in the background. The first search waits for the model; on the first run that includes the download of about 420 MB. If that first search times out, wait for the download to finish and ask again, or run `uv run stratakb add` on a folder once beforehand so the model is cached.
 
 ## Check the connection
 
-Ask your client to call `strata_admin_health`. It reports whether the database is reachable, whether pgvector is installed, and whether all the schemas exist. `strata_whoami` shows the user and role the server sees.
+Ask your client to call `strata_admin_health`. It reports whether the database is reachable, whether pgvector is installed and whether all the schemas exist. It also shows the embedding model and vector column checks (`embedding`), whether the SQL tools are on (`sql_tools`), the local-only switch (`local_only`) and the providers that receive data (`outbound`). `strata_whoami` shows the user and role the server sees.
 
 ## Settings
 
-All settings are environment variables. You can put them in the `env` block above or in `.env`. The [README](https://github.com/boudou/StrataKB#configuration) has the full table. The ones you are most likely to change:
+Settings come from, each overriding the one before: the defaults, your user-level `config.env`, the file named by `STRATAKB_CONFIG`, then environment variables, which include the `env` block above. **`./.env` is not read** unless `STRATAKB_CONFIG` names it. [Installation](Installation#settings) has the file locations, and the [README](https://github.com/boudou/StrataKB#configuration) has the full table. The ones you are most likely to change:
 
 | Variable | Why you would change it |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Turns on query rewriting in `strata_ask` |
-| `EMBEDDING_BACKEND`, `OPENAI_API_KEY` | Use OpenAI embeddings instead of the local model |
+| `QUERY_REWRITE_PROVIDER`, `QUERY_REWRITE_BASE_URL`, `QUERY_REWRITE_MODEL` | Rewrite questions through a local or self-hosted chat model instead; see [Asking and Searching](Asking-and-Searching#query-rewriting) |
+| `EMBEDDING_BACKEND`, `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` | Embed through OpenAI or any OpenAI-compatible server (Ollama, LM Studio, vLLM) instead of the local model |
+| `STRATA_LOCAL_ONLY` | Refuse to start while anything would send content off this machine; see [Where your data goes](Installation#where-your-data-goes) |
 | `RERANKING_ENABLED` | Turn off the cross-encoder on slow machines |
 | `LEARNING_ENABLED` | Stop recording interactions |
 | `LOG_LEVEL` | `DEBUG` when you investigate a problem; logs go to stderr |
+
+### Embeddings from a model server
+
+With `EMBEDDING_BACKEND=openai` and `EMBEDDING_BASE_URL` set, StrataKB embeds through any server that speaks the OpenAI embeddings API. Your documents and questions then go to that server and nowhere else; no OpenAI key is needed. For a local Ollama:
+
+```bash
+ollama pull nomic-embed-text   # 768 dimensions, matches the default column
+```
+
+```bash
+EMBEDDING_BACKEND=openai
+EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1
+EMBEDDING_MODEL=nomic-embed-text
+# EMBEDDING_API_KEY=           # only if the server asks for a key
+```
+
+The URL ends in `/v1`. Vectors whose length differs from `EMBEDDING_DIMENSIONS` are refused with a message naming the setting. Once at startup, in the background, the server asks the embedding server for its model list and checks the vector column's size; `strata_admin_health` reports both under `embedding` (`model` and `vector_column`), and `overall` turns `degraded` when the model is not listed or the sizes differ. A server that cannot list its models shows `unchecked`. After pulling a model or resizing the column, restart StrataKB to check again.
+
+Switching models means re-embedding every layer; see [Layers and Presets](Layers-and-Presets#changing-the-embedding-model).

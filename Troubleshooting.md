@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `strata_admin_health`. It checks the database connection, pgvector and the schemas in one call.
+Start with `strata_admin_health`. It checks the database connection, pgvector and the schemas in one call, and reports the embedding checks (`embedding`), the SQL tools (`sql_tools`), the local-only switch and the outbound providers. From a terminal, `uv run stratakb add <folder>` says the same through its message and [exit code](Layers-and-Presets#exit-codes).
 
 ```mermaid
 flowchart TD
@@ -8,6 +8,7 @@ flowchart TD
     s -->|yes| h{"strata_admin_health OK?"}
     h -->|"database unreachable"| cr["Connection refused"]
     h -->|"schema missing"| sm["A schema is missing"]
+    h -->|"embedding degraded"| em["Embedding check failed"]
     h -->|yes| r{"What is wrong with results?"}
     r -->|"nothing from a PDF"| pdf["PDF returns nothing"]
     r -->|"always one layer"| rt["Same layer every time"]
@@ -16,30 +17,54 @@ flowchart TD
 
 ## The client says the server failed to start
 
-- **Timeout.** The first start downloads the embedding model. Raise your client's MCP startup timeout, or run a search once from the command line so the model is cached.
+- **Local-only refusal.** With `STRATA_LOCAL_ONLY=true` the server refuses to start while a setting would send content off this machine. The error names each setting; unset it or turn the switch off. See [Where your data goes](Installation#where-your-data-goes).
 - **Something printed to stdout.** The MCP protocol uses stdout, and logs go to stderr. If you added a `print()` while debugging, remove it.
 - **Wrong path.** The `--directory` in your MCP configuration must point at the cloned folder.
+
+The server answers its client at once and loads the embedding model in the background, so a slow model download no longer makes the start time out. The first search waits for the model instead; if it times out, wait for the download (about 420 MB) and ask again, or run `uv run stratakb add` once beforehand so the model is cached.
+
+## My settings are ignored
+
+Settings are no longer read from `./.env`. When the server finds a `./.env` it does not read, it logs `dotenv_not_read` at startup, and `stratakb add` prints the same hint. Move the settings to your user `config.env`, or set `STRATAKB_CONFIG=.env`. See [Installation](Installation#settings) for the file locations and the order.
+
+When `STRATAKB_CONFIG` names a file that does not exist, the server logs `config_file_not_found` and carries on without it; `stratakb add` refuses with `config_not_found` (exit code 2). Fix the path or unset `STRATAKB_CONFIG`.
 
 ## Connection refused on port 5433
 
 - Check that the container is up: `docker compose ps`.
 - On Windows, use `127.0.0.1` rather than `localhost` in the database URLs. `localhost` can resolve to the IPv6 address `::1`, which some Docker setups don't forward.
+- `stratakb add` exits with code `3` (`db_unreachable`) when it can't reach the database. The message names the database it tried and the config files it read; set `DATABASE_URL` or `STRATAKB_CONFIG`.
 
 ## A schema is missing
 
-The `db/*.sql` scripts run only when the data volume is created. If you started the container before a schema was added, apply it by hand:
+The server brings the schema up to date by itself: at startup, and before `stratakb add` writes anything, it applies every numbered migration the database is missing and records it in `strata_core.schema_migrations`. If a schema is missing, restart the server once the database is up, or run `stratakb add`.
 
-```bash
-docker compose exec -T postgres psql -U strata -d strata -f /docker-entrypoint-initdb.d/02_learning.sql
-```
+If the database user may not change the schema, the server logs `db_migration_failed` and `stratakb add` exits with code `3` (`schema`). The message names the SQL file to apply as the database owner with `psql -f`.
 
 ## An older layer lost a folder after upgrading
 
-A layer ingested by a version before file tracking is rebuilt on its next ingestion, and that run keeps only the folder it ingests. Ingest each of the layer's other folders once more. Applying a preset rebuilds every folder, so preset layers are not affected. The server adds the tracking table to an existing database by itself at startup; if its database user may not change the schema, the error names the SQL file to run as the database owner.
+A layer ingested by a version before file tracking is rebuilt on its next ingestion, and that run keeps only the folder it ingests. Ingest each of the layer's other folders once more. Applying a preset rebuilds every folder, so preset layers are not affected.
+
+## The embedding check failed
+
+`strata_admin_health` shows `overall: degraded` and, under `embedding`, a `model` that is `missing` or a `vector_column` that is a `mismatch`. The message names the setting to change:
+
+- **Model missing**: the server in `EMBEDDING_BASE_URL` does not list `EMBEDDING_MODEL`. Pull the model, or fix the name. Some servers serve any requested name under one listed file name; if embedding works, that report can be ignored.
+- **Column mismatch**: `EMBEDDING_DIMENSIONS` differs from the `vector(...)` column. Pick a model of that size, or change both and re-embed.
+
+Restart StrataKB after the fix to check again. `unchecked` means the check could not run (for example, the server was not up yet) and does not degrade health.
 
 ## A PDF ingested but returns nothing
 
-The PDF is probably scanned, so it has no text layer. Run it through an OCR tool such as `ocrmypdf` and ingest the result.
+The PDF is probably scanned, so it has little or no text layer. A PDF with some text is stored and reported as flagged (`files_flagged`, reason `probably_scanned`); one with no text at all is skipped (`no_text`). Run it through an OCR tool such as `ocrmypdf` and ingest the result.
+
+## The PEPs example checks out nothing
+
+In Git Bash on Windows, Git Bash rewrites the `/peps/...` paths of the `sparse-checkout` command. Put `MSYS_NO_PATHCONV=1` in front of it:
+
+```bash
+MSYS_NO_PATHCONV=1 git -C examples/peps/source sparse-checkout set --no-cone /peps/pep-0008.rst /peps/pep-0020.rst
+```
 
 ## Every question goes to the same layer
 
@@ -47,7 +72,7 @@ One of that layer's routing patterns matches common words. Make the patterns mor
 
 ## Results look out of date
 
-Results are cached for `CACHE_TTL_SECONDS` (600 by default). Ingesting into a layer clears that layer's cache. To rule the cache out, set `CACHE_ENABLED=false`.
+Results are cached for `CACHE_TTL_SECONDS` (600 by default). Ingesting into a layer clears that layer's cache, in every process that serves it (checked at most every 2 seconds). To rule the cache out, set `CACHE_ENABLED=false`.
 
 ## Still stuck
 

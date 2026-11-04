@@ -4,9 +4,9 @@ You need [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral
 
 ```mermaid
 flowchart LR
-    a["1. Clone and<br/>copy .env"] --> b["2. docker compose up -d<br/>Postgres on 5433"]
+    a["1. Clone"] --> b["2. docker compose up -d<br/>Postgres on 5433"]
     b --> c["3. uv sync"]
-    c --> d["4. Dry-run a preset"]
+    c --> d["4. stratakb add<br/>a folder"]
     d --> e["Connect a client"]
 ```
 
@@ -15,10 +15,9 @@ flowchart LR
 ```bash
 git clone https://github.com/boudou/StrataKB.git
 cd StrataKB
-cp .env.example .env
 ```
 
-Change the two passwords in `.env` (`DB_PASSWORD`, `READONLY_DB_PASSWORD`) and the matching database URLs, unless the server only runs on your own machine.
+The defaults match the Docker database, so on your own machine you need no settings file. To change the passwords, see [Passwords](#passwords).
 
 ## 2. Start the database
 
@@ -26,15 +25,24 @@ Change the two passwords in `.env` (`DB_PASSWORD`, `READONLY_DB_PASSWORD`) and t
 docker compose up -d
 ```
 
-This starts PostgreSQL 16 with pgvector on port **5433**, so it doesn't collide with a PostgreSQL already running on 5432. On the first start it creates three schemas from `db/`:
+This starts PostgreSQL 16 with pgvector on port **5433**, so it doesn't collide with a PostgreSQL already running on 5432. On the first start of an empty data volume, Docker runs these files:
 
 | File | Creates |
 | --- | --- |
-| `01_init.sql` | Layers, documents, chunks with their vectors, users and the audit log |
-| `02_learning.sql` | Interactions, feedback, and the synonyms and rewrites the server has learned |
-| `03_readonly_role.sql` | The `strata_readonly` role used by the SQL inspection tools |
+| `src/stratakb/core/sql/01_init.sql` | Layers, ingestion runs, chunks with their vectors, users and the audit log |
+| `src/stratakb/core/sql/02_learning.sql` | Interactions, feedback, and the synonyms and rewrites the server has learned |
+| `db/03_readonly_role.sql` | The `strata_readonly` role used by the SQL inspection tools |
+| `src/stratakb/core/sql/04_ingested_files.sql` | The table that tracks each ingested file |
 
-The scripts run only when the data volume is empty. To start again from scratch, run `docker compose down -v`. This deletes all data.
+The server applies the remaining schema changes itself (see [The schema](#the-schema)). To start again from scratch, run `docker compose down -v`. This deletes all data.
+
+### Any other PostgreSQL
+
+Any empty PostgreSQL 16 database with pgvector works as well. The server and `stratakb add` create the schema on first use, as long as the user in `DATABASE_URL` may create the `vector` and `pg_trgm` extensions. The `strata_readonly` role is not created for you: apply `db/03_readonly_role.sql` with `psql` as the owner of the schemas if you want the SQL tools (see [Roles and Audit](Roles-and-Audit#read-only-sql)).
+
+### The schema
+
+The schema files ship inside the package. At startup, and before `stratakb add` writes anything, StrataKB applies every numbered migration the database is missing, in order, and records it in `strata_core.schema_migrations`. An existing database is brought up to date the same way, so upgrading needs no manual SQL step. If the database user may not change the schema, the error names the SQL file to apply as the database owner.
 
 ## 3. Install the server
 
@@ -42,15 +50,66 @@ The scripts run only when the data volume is empty. To start again from scratch,
 uv sync
 ```
 
-The first search downloads two models into your Hugging Face cache: the embedding model, about 420 MB, and the reranker, about 90 MB. After that, StrataKB works offline unless you turn on OpenAI embeddings or query rewriting.
+This also installs the `stratakb` command. `uv run stratakb add <folder>` adds a folder; `uv run stratakb` (or `stratakb serve`, or `python -m stratakb`) starts the MCP server.
+
+The server answers its client at once and loads the embedding model in the background; a search sent before the model is ready waits for it. The first start downloads the embedding model (about 420 MB) and the first `strata_ask` downloads the reranker (about 90 MB), both into your Hugging Face cache. After that, StrataKB works offline unless you turn on a provider listed in [Where your data goes](#where-your-data-goes).
 
 ## 4. Check that it runs
 
 ```bash
-uv run python scripts/apply_preset.py examples/sepa/preset.yaml --dry-run
+uv run stratakb add path/to/docs
 ```
 
-A dry run parses the example SEPA preset without touching the database. Leave out `--dry-run` to build the layer. Then [connect a client](Connecting-a-Client) and ask *"What does reject reason AC04 mean?"*.
+It creates a layer named after the folder and prints what it stored and skipped. See [Layers and Presets](Layers-and-Presets#add-a-folder). No documents at hand? The [Python PEPs example](Layers-and-Presets#examples) fetches a few in seconds. Then [connect a client](Connecting-a-Client).
+
+## Settings
+
+Settings come from four sources, each overriding the one before:
+
+```mermaid
+flowchart LR
+    d["Defaults"] --> u["User config.env"] --> c["File named by<br/>STRATAKB_CONFIG"] --> e["Environment<br/>variables"]
+```
+
+| Source | Where |
+| --- | --- |
+| User config file | `%APPDATA%\stratakb\config.env` on Windows; `$XDG_CONFIG_HOME/stratakb/config.env`, else `~/.config/stratakb/config.env`, elsewhere |
+| `STRATAKB_CONFIG` | Any file you name; a missing file is logged and skipped by the server, and refused by `stratakb add` |
+| Environment variables | Your shell, or the `env` block of your MCP client's configuration |
+
+Copy `.env.example` to the user config file to start. **`./.env` is not read** unless you set `STRATAKB_CONFIG=.env`; when the server finds one it does not read, it logs a warning (`dotenv_not_read`). Keys the server does not know, such as `DB_PASSWORD`, are ignored, so one file can serve both the server and Docker (see [Passwords](#passwords)). The [README](https://github.com/boudou/StrataKB#configuration) has the full table of settings.
+
+### Passwords
+
+`docker compose` still reads `./.env` itself, for its own variables: `DB_PASSWORD`, `READONLY_DB_PASSWORD` and `DB_PORT`. Unless the server only runs on your own machine, change the passwords before the first `docker compose up -d`:
+
+```bash
+cp .env.example .env          # for docker compose
+```
+
+Change `DB_PASSWORD` and `READONLY_DB_PASSWORD` in `.env`, and the matching `DATABASE_URL` and `READONLY_DATABASE_URL` in your user `config.env` (or set `STRATAKB_CONFIG=.env` so the server reads the same file). The passwords apply when the data volume is created.
+
+## Where your data goes
+
+By default nothing leaves this machine except what you choose to send: your documents stay in PostgreSQL, and the embedding and reranking models run in-process. Each other path is off until a setting turns it on.
+
+| Path | What leaves | Turned on by | Blocked by `STRATA_LOCAL_ONLY` |
+| --- | --- | --- | --- |
+| PostgreSQL | Documents, chunks, stored queries, audit entries | `DATABASE_URL` (always) | No |
+| Your MCP client and its language model | Retrieved text, sources | Every search and ask | No |
+| Anthropic query rewriting | Questions and layer descriptions | `ANTHROPIC_API_KEY` | Yes |
+| Rewrite endpoint on another host | Questions and layer descriptions | `QUERY_REWRITE_PROVIDER=openai_compatible` with `QUERY_REWRITE_BASE_URL` | Yes |
+| OpenAI embeddings | Documents and questions | `EMBEDDING_BACKEND=openai` without `EMBEDDING_BASE_URL` | Yes |
+| Embedding server on another host | Documents and questions | `EMBEDDING_BASE_URL` | Yes |
+| Hugging Face downloads | Nothing about your documents; model files come in | The first start, the first `stratakb add` and the first `strata_ask` | Yes |
+
+A rewrite endpoint or embedding server on this machine (`127.0.0.1`, `::1` or `localhost`) is allowed with the switch on.
+
+With `STRATA_LOCAL_ONLY=true` the server refuses to start while any blocked path is configured, and the error names each setting that caused it. The embedding calls and query rewriting check the switch again on every call. Models load from local files only; a model that is not installed fails with a message that says how to install it. The switch does not cover the database: `DATABASE_URL` may point at a team server on purpose.
+
+`strata_admin_health` always lists the switch (`local_only`) and the active outbound providers (`outbound`: provider, purpose, what it sends, destination host and the setting that turns it on). It never shows keys, credentials, paths or ports.
+
+StrataKB cannot control what your MCP client's language model does with the retrieved text. If the client uses a cloud model, the retrieved text goes to that provider.
 
 ## Development install
 
