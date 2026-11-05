@@ -14,7 +14,7 @@ sequenceDiagram
     S->>S: load embedding model in the background
     C->>S: tools/call strata_ask
     S->>D: hybrid search (waits for the model if still loading)
-    S-->>C: chunks, sources, confidence
+    S-->>C: status, passages with citations
 ```
 
 ## Configuration
@@ -81,6 +81,8 @@ EMBEDDING_BASE_URL=http://127.0.0.1:11434/v1
 EMBEDDING_MODEL=nomic-embed-text
 # EMBEDDING_API_KEY=           # only if the server asks for a key
 ```
+
+A local server that needs no key works as it is: with no key set, StrataKB sends the placeholder `unused`, which such a server ignores, and never falls back to `OPENAI_API_KEY`.
 
 The URL ends in `/v1`. Vectors whose length differs from `EMBEDDING_DIMENSIONS` are refused with a message naming the setting. Once at startup, in the background, the server asks the embedding server for its model list and checks the vector column's size; `strata_admin_health` reports both under `embedding` (`model` and `vector_column`), and `overall` turns `degraded` when the model is not listed or the sizes differ. A server that cannot list its models shows `unchecked`. After pulling a model or resizing the column, restart StrataKB to check again.
 

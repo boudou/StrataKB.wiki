@@ -88,10 +88,10 @@ Files whose names look like secrets are skipped without being opened, on every r
 
 | Format | Split along |
 | --- | --- |
-| PDF | Pages, then size |
-| DOCX | Paragraphs, then tables as text rows, grouped into about 3,000 characters, then size |
-| Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections; a `#` line inside a fenced code block is not a heading, headings may be indented up to three spaces or underlined with `===` / `---`, and front matter (a leading `---` block of `key: value` lines) is left out. An HTML page's first `<title>` outside an inline `<svg>` names the section path without being repeated in the text; an SVG's `<title>` stays in the text |
-| Plain text: `.txt`, `.rst`, `.adoc` | Size |
+| PDF | Pages, then headings and numbered clauses, then size |
+| DOCX | Paragraphs, then tables as text rows, grouped into about 3,000 characters, cut at headings and numbered clauses, then size |
+| Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections, cut further at deeper headings and numbered clauses (see [Structure and clauses](#structure-and-clauses)); a `#` line inside a fenced code block is not a heading, headings may be indented up to three spaces or underlined with `===` / `---`, and front matter (a leading `---` block of `key: value` lines) is left out. An HTML page's first `<title>` outside an inline `<svg>` names the section path without being repeated in the text; an SVG's `<title>` stays in the text |
+| Plain text: `.txt`, `.rst`, `.adoc` | Headings and numbered clauses, then size |
 | CSV | One chunk per row (the first 10,000 rows; a longer file is flagged `truncated`), each value labelled with its column header; a column with no header name, or a row's extra values, is labelled by position (`Column 4`); a repeated header name gets a suffix (`Name (2)`) |
 | JSON | One readable text per file, then size |
 | XSD | One chunk per complex type or element group |
@@ -101,7 +101,20 @@ Files whose names look like secrets are skipped without being opened, on every r
 
 Each stored chunk is the document's own text as its parser extracted it. Where the chunk sits (`[layer > file > headings]` for Markdown and HTML, `[layer > file > Page N]` otherwise) is added only to the text that is embedded, so semantic search keeps the context while results and keyword search see only the document's words. A Markdown or HTML section holds its own heading once; the heading chain is in the chunk's `section_path` metadata. Chunks stored by earlier versions keep their bracketed prefix until their file is ingested again.
 
-The server also keeps each document's extracted text, once per version, and every chunk records where it sits in that text. The version goes up only when the text changes, and an old version is removed once no chunk uses it.
+The server also keeps each document's extracted text, once per version, and every chunk records where it sits in that text. The version goes up only when the text changes, and an old version is removed once no chunk and no receipt uses it.
+
+### Structure and clauses
+
+Chunks follow the document's structure. Each document gets a structure map of its headings and numbered clauses, each with a path such as `7 Termination > 7.2 Termination for cause`, found without any configuration: Markdown, reStructuredText and AsciiDoc headings, numbered headings (`4.3.2`, `7.`, `7(2)(b)`) and keyword headings (`Article 12`, `Section 3`, `Annex II`). A numbered line counts as a clause only when it continues the numbering and follows a blank line, a heading or the end of a sentence, so a numbered list inside a clause, a date or an amount is not one. Table-of-contents entries are skipped.
+
+A chunk never crosses a section or a PDF page. A section longer than `chunk_size` is split, and every piece keeps the section's path, which each chunk stores as `clause_path` and each `strata_ask` citation shows. A document with no detectable structure is split by size. Chunks stored before this was added get a clause path when their file changes, or when the layer is rebuilt with `replace_all=True`.
+
+```mermaid
+flowchart LR
+    t["Document text"] --> d{"Headings or<br/>numbered clauses?"}
+    d -->|yes| m["Structure map"] --> s["Cut at each section<br/>and page start"] --> c["Chunks with<br/>clause_path"]
+    d -->|no| z["Cut at page starts,<br/>split by size"] --> c2["Chunks without<br/>clause_path"]
+```
 
 ```mermaid
 flowchart LR
@@ -135,7 +148,7 @@ flowchart LR
 ```
 
 - Other folders ingested into the same layer are left alone. Ingesting a single file never removes other files; it removes that file only when it is now empty or has a secret-looking name.
-- A file that cannot be read (locked, or no permission) or that its parser rejects keeps its previous chunks and is listed under `errors` with its reason; the rest of the run carries on.
+- A file that cannot be read (locked, or no permission) or that its parser rejects keeps its previous chunks and is listed under `errors` with its reason; the rest of the run carries on. The error names the file by its path inside the folder, never the full path on disk.
 
 | Outcome | Reasons |
 |---|---|

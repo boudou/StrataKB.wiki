@@ -11,7 +11,7 @@ flowchart LR
 
 | Role | Can |
 | --- | --- |
-| `viewer` | Ask and search, give feedback, list layers, see learning stats, inspect the schema and sample chunks |
+| `viewer` | Ask and search, give feedback, open receipts, list layers and their status, see learning stats and server health, inspect the schema, vector stats and sample chunks |
 | `operator` | Everything above, plus run read-only SQL (`strata_db_query`) and see query plans (`strata_db_explain`) |
 | `admin` | Everything above, plus create, ingest, rebuild and delete layers, reset learning, read the audit log and manage users |
 
@@ -35,6 +35,8 @@ Parameters that look like secrets, such as API keys and passwords, are redacted 
 Each `stratakb add` run writes one entry with the tool name `cli:add`, the folder, the run id and the counts per outcome (no file names). Its user is `STRATA_USER` when you set it, otherwise `os:` plus your login name, a name nobody verified.
 
 `strata_feedback` and `strata_reset_learning` each write one entry. A feedback entry holds the interaction id and the rating, not the suggested query or layer; a reset entry names the layer, or says it reset everything.
+
+Opening a receipt (`strata_get_receipt` or the `strata://receipts/{receipt_id}` resource) writes a `receipt_open` entry with the receipt id and counts only; a refused open is audited too. Issuing one will write `receipt_issue` the same way; no tool issues receipts yet. A receipt can be opened by whoever it was issued to, or by anyone who may read every layer it cites (today every viewer). Receipts are not readable through the read-only SQL role.
 
 Each `strata_apply_preset` run writes one entry with the layer, whether it was created, updated or already up to date, the names of the settings that changed (never their values) and the number of documents and chunks ingested. A refused run writes none.
 

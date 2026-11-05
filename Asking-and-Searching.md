@@ -15,12 +15,12 @@ flowchart TD
 | Query rewriting | Yes, when a provider is set up (see [Query rewriting](#query-rewriting)) | No |
 | Searches | Several in parallel, one per rewritten query | One |
 | Reranking | Cross-encoder (`RERANKING_ENABLED`, on by default) | No |
-| Default results | 10 per query | 5 |
+| Default results | Passages up to about 1,500 tokens (`ANSWER_TOKEN_BUDGET`), from the best 10 results (`top_k`) across all searches | 5 |
 | Filters | `layers` | `layers`, `metadata_filter` |
 
 Both run the same hybrid search. It combines vector similarity, which finds passages with the same meaning, with PostgreSQL full-text search, which finds the exact words. The two rankings are merged with Reciprocal Rank Fusion. A passage found only by its words would rank below every passage found by meaning, so the best full-text matches keep `HYBRID_KEYWORD_SLOTS` places (1 by default, `0` turns it off): an exact term such as a reason code or a message name still comes back when the embedding misses it.
 
-Results quote the document's own text. Each one carries its `similarity`, how close the question and the passage are in meaning (cosine, up to 1), next to the fused rank `score`.
+Results quote the document's own text. Each `strata_search` result, and each chunk of a `detailed` `strata_ask` response, carries its `similarity`, how close the question and the passage are in meaning (cosine, up to 1), next to the fused rank `score`.
 
 ## When routing finds too little
 
@@ -54,20 +54,53 @@ flowchart TD
         vec & fts --> rrf["Merge with RRF"]
     end
     par --> cache
-    rrf --> dd["Deduplicate"]
+    rrf --> dd["Merge the searches by rank (RRF)"]
     cache -->|yes| dd
     dd --> rr["Cross-encoder rerank<br/>(unless RERANKING_ENABLED=false)"]
-    rr --> out["Chunks + sources + confidence"]
+    rr --> pk["Pack passages best first<br/>to ANSWER_TOKEN_BUDGET"]
+    pk --> out["status + passages S1, S2, …<br/>each with its citation"]
 ```
+
+## What strata_ask returns
+
+By default the answer is short: a status, the mode and the passages, each with its own citation, so the client can quote and cite without matching ids to a list of sources.
+
+```json
+{
+  "status": "found",
+  "mode": "grounded",
+  "passages": [
+    {
+      "id": "S1",
+      "ref": "d42:1830-1905",
+      "text": "7.2 Either party may end this agreement\nwith ninety days' written notice.",
+      "citation": {
+        "file": "contracts/acme-msa.md",
+        "page": null,
+        "lines": "30-31",
+        "clause_path": "7 Termination > 7.2 Notice",
+        "layer": "contracts"
+      }
+    }
+  ],
+  "interaction_id": "…"
+}
+```
+
+- `status` is `found` when the best passage scores high, `partly_found` when it scores medium, and `not_found` when it scores low or nothing came back. The last two add a `next_step`, such as adding a folder with `stratakb add` when no layer covers the question.
+- `mode` is `grounded`: the client writes the answer from the passages and cites them by id.
+- Passages come best first and fill a budget of about 1,500 tokens (`ANSWER_TOKEN_BUDGET`); the first always comes back.
+- `text` is the document's own text, and `ref` names its span in the stored document. The citation gives the file's path relative to the ingested folder, the page (PDFs), the line range and the clause path: the heading or numbered clause the passage sits in (see [Layers and Presets](Layers-and-Presets#structure-and-clauses)).
+- `response_format: "detailed"` returns everything as well: `confidence`, the query variants, `retrieved_chunks` with their ids and scores, and `sources`; there `status` is `ok` and the found, partly found or not found is in `answer_status`.
 
 ## Parameters
 
-`strata_ask(question, layers=None, include_sources=True, top_k=10)`
+`strata_ask(question, layers=None, include_sources=True, top_k=10, response_format="concise")`
 
 `strata_search(query, layers=None, top_k=5, metadata_filter=None)`
 
 - `layers`: a list of layer names. Leave it out to let routing choose.
-- `top_k`: 1 to 50. Keep it low; large results fill the client's context.
+- `top_k`: 1 to 50. Keep it low; large results fill the client's context. For `strata_ask` it bounds each search and the merged list; the token budget then decides how many of those passages come back.
 - `metadata_filter`: exact matches on chunk metadata, such as `page` and `total_pages`, for example `{"page": "3"}`.
 
 ## Query rewriting
@@ -95,7 +128,7 @@ Small models often wrap their answer in prose or a code fence; StrataKB takes th
 
 ## Confidence
 
-Each `strata_ask` and `strata_search` response carries a confidence level and the scale it was judged on, `basis`:
+Each `strata_search` response, and each `strata_ask` response with `response_format: "detailed"`, carries a confidence level and the scale it was judged on, `basis`; the concise `strata_ask` answer gives `status` instead:
 
 - `rerank` (reranking on, the default): the reranker's relevance probability for each passage, from 0 to 1.
 - `similarity` (reranking off): the cosine similarity between the question and each passage.
@@ -137,7 +170,7 @@ strata_feedback(interaction_id, helpful=False, correct_layer="sepa", better_quer
 strata_feedback(interaction_id, helpful=True, chunk_feedback={"<chunk_id>": "outdated"})
 ```
 
-`chunk_feedback` values are `useful`, `wrong` or `outdated`.
+`chunk_feedback` takes the passage ids of the answer (`{"S1": "useful", "S2": "wrong"}`) or chunk ids; values are `useful`, `wrong` or `outdated`.
 
 ## What the server learns
 

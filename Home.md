@@ -79,8 +79,8 @@ flowchart LR
     server --> model["Local models<br/>embedding + reranker"]
     server <--> pg[("PostgreSQL + pgvector")]
     subgraph pg_schemas ["Schemas"]
-        core["strata_core<br/>layers, files, users, audit log"]
-        vec["strata_vectors<br/>chunks"]
+        core["strata_core<br/>layers, files, users, audit log, receipts"]
+        vec["strata_vectors<br/>documents, sections, chunks"]
         learn["strata_learning<br/>interactions, rewrites, synonyms"]
     end
     pg --- pg_schemas
