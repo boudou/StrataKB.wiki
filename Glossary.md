@@ -3,7 +3,7 @@
 The terms the other pages use, in plain words.
 
 - **Chunk**: a passage of a document, cut along its headings or structure. Search returns chunks, each with its file and section.
-- **Confidence**: `high`, `medium` or `low`, returned with every `strata_ask` result; a low one comes with a warning. It is judged on the reranker's relevance probability (0 to 1) or, with reranking off, on the question/passage similarity; the result names the `basis`.
+- **Confidence**: `high`, `medium` or `low`, returned with every `strata_ask` and `strata_search` result; a low one comes with a warning. It is judged on the reranker's relevance probability (0 to 1) or, with reranking off, on the question/passage similarity; the result names the `basis`.
 - **Embedding**: a list of numbers that stands for a chunk's meaning, so similar meanings get similar numbers. The embedding model (`all-mpnet-base-v2` by default) makes them; the vector column stores them (`EMBEDDING_DIMENSIONS`, 768 by default).
 - **HNSW**: the pgvector index that finds similar embeddings quickly; `HNSW_EF_SEARCH` trades recall for speed.
 - **Hybrid search**: a search by meaning (embeddings) and a search by words (PostgreSQL full-text search), merged into one list with RRF.

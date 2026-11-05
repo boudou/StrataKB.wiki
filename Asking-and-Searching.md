@@ -95,7 +95,7 @@ Small models often wrap their answer in prose or a code fence; StrataKB takes th
 
 ## Confidence
 
-Each `strata_ask` response carries a confidence level and the scale it was judged on, `basis`:
+Each `strata_ask` and `strata_search` response carries a confidence level and the scale it was judged on, `basis`:
 
 - `rerank` (reranking on, the default): the reranker's relevance probability for each passage, from 0 to 1.
 - `similarity` (reranking off): the cosine similarity between the question and each passage.
@@ -119,7 +119,9 @@ flowchart TD
 | `medium` | The best match reaches the medium mark |
 | `low` | Nothing reaches the medium mark. The response includes a warning; try other terms or another layer |
 
-`strata_search` returns no confidence level, but the learning loop judges each search on the `similarity` basis and stores that level with the interaction.
+`strata_search` judges its results on the `similarity` basis, since it does not rerank, and the learning loop stores the level it returned with the interaction. A passage without an embedding counts as similarity 0.
+
+When `strata_ask` rewrites a question into several searches, it merges their results by rank (Reciprocal Rank Fusion), so a passage that several searches rank high comes first. Each chunk's `score` is that merged rank, with the best at 1.0, and `rerank_score` is the reranker's probability. Each source's `relevance_score` is the score confidence was judged on: `rerank_score` with reranking, the similarity without.
 
 These thresholds are provisional until the evaluation suite measures them. Confidence stored for questions asked before this scale was introduced is on the old one.
 
