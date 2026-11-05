@@ -119,6 +119,8 @@ flowchart TD
 | `medium` | The best match reaches the medium mark |
 | `low` | Nothing reaches the medium mark. The response includes a warning; try other terms or another layer |
 
+`strata_search` returns no confidence level, but the learning loop judges each search on the `similarity` basis and stores that level with the interaction.
+
 These thresholds are provisional until the evaluation suite measures them. Confidence stored for questions asked before this scale was introduced is on the old one.
 
 Treat `low` as "the knowledge base probably doesn't cover this".
