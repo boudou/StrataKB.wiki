@@ -91,7 +91,7 @@ Files whose names look like secrets are skipped without being opened, on every r
 | DOCX | Paragraphs, then tables as text rows, grouped into about 3,000 characters, then size |
 | Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections |
 | Plain text: `.txt`, `.rst`, `.adoc` | Size |
-| CSV | One chunk per row (the first 10,000 rows; a longer file is flagged `truncated`), each value labelled with its column header |
+| CSV | One chunk per row (the first 10,000 rows; a longer file is flagged `truncated`), each value labelled with its column header; a row with extra values labels them by position (`Column 4`) |
 | JSON | One readable text per file, then size |
 | XSD | One chunk per complex type or element group |
 | XML (other than XSD) | One readable text per file, then size |
@@ -229,4 +229,4 @@ In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of the `sparse-checkou
 
 ## Changing the embedding model
 
-Update `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` (and `EMBEDDING_BASE_URL` for a model server), then re-embed every layer at once with `vector_store.re_embed_all_layers()`. Re-embedding uses the stored chunk text, so the source files don't need to be parsed again. It runs in one transaction and resizes the shared `vector(...)` column once when the dimensions change; if anything fails, every layer and the column stay as they were, and searches wait while the column is resized. Re-embed even when the dimensions match: vectors from two models cannot be compared. `vector_store.re_embed_layer()` re-embeds one layer at the column's current size only, because every layer shares the column. `strata_admin_health` reports a column of another size under `embedding`.
+Update `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` (and `EMBEDDING_BASE_URL` for a model server), then re-embed every layer at once with `vector_store.re_embed_all_layers()`. Re-embedding uses the stored chunk text, so the source files don't need to be parsed again. It resizes the shared `vector(...)` column once when the dimensions change; if anything fails, every layer and the column stay as they were. It works in two phases: first it embeds the chunks a batch at a time while searches and ingests carry on, then one transaction locks the table, resizes the column if needed and writes the new vectors. Ingests wait for that transaction, and searches too when the column is resized; on a large knowledge base, plan a resize for a quiet moment. Re-embed even when the dimensions match: vectors from two models cannot be compared. `vector_store.re_embed_layer()` re-embeds one layer at the column's current size only, because every layer shares the column. `strata_admin_health` reports a column of another size under `embedding`.
