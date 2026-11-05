@@ -82,7 +82,7 @@ EMBEDDING_MODEL=nomic-embed-text
 # EMBEDDING_API_KEY=           # only if the server asks for a key
 ```
 
-A local server that needs no key works as it is: with no key set, StrataKB sends the placeholder `unused`, which such a server ignores, and never falls back to `OPENAI_API_KEY`.
+A local server that needs no key works as it is: with no key set, requests carry no `Authorization` header, and StrataKB never falls back to `OPENAI_API_KEY`. When the server answers 401, `strata_admin_health` names `EMBEDDING_API_KEY`.
 
 The URL ends in `/v1`. Vectors whose length differs from `EMBEDDING_DIMENSIONS` are refused with a message naming the setting. Once at startup, in the background, the server asks the embedding server for its model list and checks the vector column's size; `strata_admin_health` reports both under `embedding` (`model` and `vector_column`), and `overall` turns `degraded` when the model is not listed or the sizes differ. A server that cannot list its models shows `unchecked`. After pulling a model or resizing the column, restart StrataKB to check again.
 

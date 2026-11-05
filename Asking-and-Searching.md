@@ -89,15 +89,37 @@ By default the answer is short: a status, the mode and the passages, each with i
 
 - `status` is `found` when the best passage scores high, `partly_found` when it scores medium, and `not_found` when it scores low or nothing came back. The last two add a `next_step`, such as adding a folder with `stratakb add` when no layer covers the question.
 - `mode` is `grounded`: the client writes the answer from the passages and cites them by id.
-- Passages come best first and fill a budget of about 1,500 tokens (`ANSWER_TOKEN_BUDGET`); the first always comes back.
+- Passages come best first and fill a budget of about 1,500 tokens (`ANSWER_TOKEN_BUDGET`), each passage's id, ref and citation counted with its text; the first always comes back, and at most 50 do.
+- A question that names a clause or section (`clause 7.2`, `Article 12`, `§ 4`, `Annex II`, or a bare `4.3.2` or `7(2)(b)`) is looked up exactly in the structure map of the layers searched: that section comes back first, verbatim, with its citation and `status` `found`. When the same number exists in several documents, each one comes back, cited by its file. A reference that matches no section (a bare `7.2` that is a version or an amount) changes nothing. `strata_search` puts the same sections first, marked `"match": "exact"`.
 - `text` is the document's own text, and `ref` names its span in the stored document. The citation gives the file's path relative to the ingested folder, the page (PDFs), the line range and the clause path: the heading or numbered clause the passage sits in (see [Layers and Presets](Layers-and-Presets#structure-and-clauses)).
 - `response_format: "detailed"` returns everything as well: `confidence`, the query variants, `retrieved_chunks` with their ids and scores, and `sources`; there `status` is `ok` and the found, partly found or not found is in `answer_status`.
+
+## Checking a drafted answer
+
+After your client writes an answer from the passages, it can pass the draft and the passages' `ref`s, in order (the first is `S1`), to `strata_verify` before showing it:
+
+```mermaid
+flowchart LR
+    D["Draft + refs"] --> T["Read each span<br/>from the store"]
+    T --> C{"Quotes and facts<br/>in the passages?"}
+    C -->|yes| V["verified + receipt"]
+    C -->|no| F["flags: the text,<br/>and the passages searched"]
+```
+
+- The passages' text is read from the stored documents, never taken from the request. A `ref` must lie inside its document and span at most twice the layer's `chunk_size`.
+- **Quotes:** every quoted span (`"…" [S2]`) must appear in the passage it cites, as whole words; `...` marks an omission, and each part around it needs at least two words.
+- **Facts:** every number, date, amount, percentage, code (`AC01`, `pacs.008`, an IBAN) and clause reference outside the quotes must appear in a passage, after normalising: `30 days` matches `thirty (30) days`, `EUR 1.000,00` matches `1000 EUR`, `2026-11-04` matches `4 November 2026`.
+- **Citations:** an `[S5]` when four passages were given is flagged.
+- The result is `verified` with a `receipt_id` (open it with `strata_get_receipt`), or `flagged` with up to 50 flags such as `"13 days" not found in S1–S4`. Drafts are capped at 50,000 characters.
+- The checks run in Python, without a model, so nothing leaves the machine. They catch a changed quote or fact, not a paraphrase that changes the meaning without changing a fact.
 
 ## Parameters
 
 `strata_ask(question, layers=None, include_sources=True, top_k=10, response_format="concise")`
 
 `strata_search(query, layers=None, top_k=5, metadata_filter=None)`
+
+`strata_verify(draft, passages)`
 
 - `layers`: a list of layer names. Leave it out to let routing choose.
 - `top_k`: 1 to 50. Keep it low; large results fill the client's context. For `strata_ask` it bounds each search and the merged list; the token budget then decides how many of those passages come back.

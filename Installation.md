@@ -60,7 +60,7 @@ The server applies the remaining schema changes itself (see [The schema](#the-sc
 
 ### Any other PostgreSQL
 
-Any empty PostgreSQL 16 database with pgvector works as well. The server and `stratakb add` create the schema on first use, as long as the user in `DATABASE_URL` may create the `vector` and `pg_trgm` extensions. The `strata_readonly` role is not created for you: apply `db/03_readonly_role.sql` with `psql` as the owner of the schemas if you want the SQL tools (see [Roles and Audit](Roles-and-Audit#read-only-sql)).
+Any empty PostgreSQL 16 database with pgvector works as well. The server and `stratakb add` create the schema on first use, as long as the user in `DATABASE_URL` may create the `vector` and `pg_trgm` extensions. Use pgvector 0.8 or later for complete results: older versions work, but a filtered search can return fewer results than it asks for, and the server logs `hnsw_iterative_scan_unavailable`. After upgrading an existing database's image, run `ALTER EXTENSION vector UPDATE;`. The `strata_readonly` role is not created for you: apply `db/03_readonly_role.sql` with `psql` as the owner of the schemas if you want the SQL tools (see [Roles and Audit](Roles-and-Audit#read-only-sql)).
 
 ### The schema
 

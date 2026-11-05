@@ -32,11 +32,13 @@ strata_admin_audit_log(tool_name="strata_delete_knowledge_layer")
 
 Parameters that look like secrets, such as API keys and passwords, are redacted before they are written.
 
+`strata_search` and `strata_ask` store the first 200 characters of the question, with IBANs, BICs and account numbers replaced by placeholders. `AUDIT_STORE_RAW_QUERIES=true` keeps the question as written; `LEARNING_STORE_RAW_QUERIES` has no effect on the audit log.
+
 Each `stratakb add` run writes one entry with the tool name `cli:add`, the folder, the run id and the counts per outcome (no file names). Its user is `STRATA_USER` when you set it, otherwise `os:` plus your login name, a name nobody verified.
 
 `strata_feedback` and `strata_reset_learning` each write one entry. A feedback entry holds the interaction id and the rating, not the suggested query or layer; a reset entry names the layer, or says it reset everything.
 
-Opening a receipt (`strata_get_receipt` or the `strata://receipts/{receipt_id}` resource) writes a `receipt_open` entry with the receipt id and counts only; a refused open is audited too. Issuing one will write `receipt_issue` the same way; no tool issues receipts yet. A receipt can be opened by whoever it was issued to, or by anyone who may read every layer it cites (today every viewer). Receipts are not readable through the read-only SQL role.
+Opening a receipt (`strata_get_receipt` or the `strata://receipts/{receipt_id}` resource) writes a `receipt_open` entry with the receipt id and counts only; a refused open is audited too. Issuing one, when `strata_verify` passes a draft, writes `receipt_issue` the same way, and every `strata_verify` call writes a `verify` entry with counts and the receipt id, never the draft. Receipts are kept for `RECEIPT_RETENTION_DAYS` (90 by default, `0` keeps them); a cleanup that deleted something writes `receipt_prune` as user `system`. A receipt can be opened by whoever it was issued to, or by anyone who may read every layer it cites (today every viewer). Receipts are not readable through the read-only SQL role.
 
 Each `strata_apply_preset` run writes one entry with the layer, whether it was created, updated or already up to date, the names of the settings that changed (never their values) and the number of documents and chunks ingested. A refused run writes none.
 
