@@ -89,7 +89,7 @@ Files whose names look like secrets are skipped without being opened, on every r
 | --- | --- |
 | PDF | Pages, then size |
 | DOCX | Paragraphs, then tables as text rows, grouped into about 3,000 characters, then size |
-| Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections; a `#` line inside a fenced code block is not a heading, and an HTML page's `<title>` names the section path without being repeated in the text |
+| Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections; a `#` line inside a fenced code block is not a heading, headings may be indented up to three spaces or underlined with `===` / `---`, and front matter (a leading `---` block of `key: value` lines) is left out. An HTML page's first `<title>` outside an inline `<svg>` names the section path without being repeated in the text; an SVG's `<title>` stays in the text |
 | Plain text: `.txt`, `.rst`, `.adoc` | Size |
 | CSV | One chunk per row (the first 10,000 rows; a longer file is flagged `truncated`), each value labelled with its column header; a column with no header name, or a row's extra values, is labelled by position (`Column 4`); a repeated header name gets a suffix (`Name (2)`) |
 | JSON | One readable text per file, then size |
@@ -134,7 +134,15 @@ flowchart LR
 ```
 
 - Other folders ingested into the same layer are left alone. Ingesting a single file never removes other files; it removes that file only when it is now empty or has a secret-looking name.
-- A file that fails to parse keeps its previous chunks and is listed under `errors`; the rest of the run carries on.
+- A file that cannot be read (locked, or no permission) or that its parser rejects keeps its previous chunks and is listed under `errors` with its reason; the rest of the run carries on.
+
+| Outcome | Reasons |
+|---|---|
+| `added`, `updated`, `unchanged` | none |
+| `flagged`: stored, and also counted as added or updated | `probably_scanned`, `truncated` |
+| `skipped`: not stored | `secret`, `no_text` |
+| `removed` | `deleted`, `not_selected`, `secret`, `no_text` |
+| `failed`: keeps its earlier chunks | `read_error` (could not be read), `parse_error` (the parser rejected it), `embed_error` (embedding or storing failed) |
 - The response reports `files_added`, `files_updated`, `files_unchanged`, `files_removed`, `files_skipped` and `files_flagged`.
 - "Same content" means the same bytes. A change of the layer's `chunk_config` or of the embedding model is not detected: pass `replace_all=True` to rebuild the whole layer.
 - Sources are stored by their path relative to the folder, for example `guides/readme.md`.
@@ -170,7 +178,7 @@ uv run python scripts/apply_preset.py presets/runbooks.yaml --docs-root /srv/doc
 
 The `strata_apply_preset` tool does the same from a client. Folders that are missing are skipped and reported with their `download` link.
 
-To change a layer, edit its preset and apply it again; there is no need to delete the layer first. The layer takes the preset's `display_name`, `description`, `metadata_schema`, `chunk_config`, `routing_patterns` and `answer_mode`, the result lists the settings that changed (`layer_changes`), and the chunks are rebuilt from the sources. A layer with the same name that was not made by this preset (made with `stratakb add`, `strata_create_knowledge_layer` or another preset) is refused and left unchanged: rename the preset's `name`, or delete that layer. A layer created before origins were recorded is taken over by the preset. `strata_apply_preset` with `dry_run=true` also lists the settings that would change (`layer_check`: `would_create`, `would_update`, `unchanged` or `refused`); the script's `--dry-run` only parses the files and needs no database.
+To change a layer, edit its preset and apply it again; there is no need to delete the layer first. The layer takes the preset's `display_name`, `description`, `metadata_schema`, `chunk_config`, `routing_patterns` and `answer_mode`, the result lists the settings that changed (`layer_changes`), and the chunks are rebuilt from the sources. A layer with the same name that was not made by this preset (made with `stratakb add`, `strata_create_knowledge_layer` or another preset) is refused and left unchanged: rename the preset's `name`, or delete that layer. A layer created before origins were recorded is taken over by the preset. `strata_apply_preset` with `dry_run=true` also lists the settings that would change (`layer_check`: `would_create`, `would_update`, `would_claim` for a layer with no recorded origin that already matches the preset, `unchanged`, `refused`, or `unknown` when the database does not answer within 5 seconds); the script's `--dry-run` only parses the files and needs no database.
 
 ```mermaid
 flowchart TD
