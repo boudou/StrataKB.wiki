@@ -18,8 +18,8 @@ flowchart LR
 ```bash
 git clone https://github.com/boudou/StrataKB.git
 cd StrataKB
-docker compose up -d        # the database, in Docker on port 5433
 uv sync
+uv run stratakb db up        # the database, in Docker on 127.0.0.1:5433
 ```
 
 **2. Add a folder**

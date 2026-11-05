@@ -31,15 +31,16 @@ When `STRATAKB_CONFIG` names a file that does not exist, the server logs `config
 
 ## Connection refused on port 5433
 
-- Check that the container is up: `docker compose ps`.
+- Start the database: `uv run stratakb db up`. It starts a stopped container and keeps its data. With the development `docker-compose.yml`, check `docker compose ps` instead.
+- `stratakb db up` says the port is in use: another database holds 5433, often the `docker compose` container `strata-postgres`. Stop one of them, or pass `--port` when the container is first created.
 - On Windows, use `127.0.0.1` rather than `localhost` in the database URLs. `localhost` can resolve to the IPv6 address `::1`, which some Docker setups don't forward.
-- `stratakb add` exits with code `3` (`db_unreachable`) when it can't reach the database. The message names the database it tried and the config files it read; set `DATABASE_URL` or `STRATAKB_CONFIG`.
+- `stratakb add` exits with code `3` (`db_unreachable`) when it can't reach the database. The message names the database it tried and the config files it read; set `DATABASE_URL` or `STRATAKB_CONFIG`, or run `stratakb db up`, as the message says.
 
 ## A schema is missing
 
 The server brings the schema up to date by itself: at startup, and before `stratakb add` writes anything, it applies every numbered migration the database is missing and records it in `strata_core.schema_migrations`. If a schema is missing, restart the server once the database is up, or run `stratakb add`.
 
-If the database user may not change the schema, the server logs `db_migration_failed` and `stratakb add` exits with code `3` (`schema`). The message names the SQL file to apply as the database owner with `psql -f`.
+If the database user may not change the schema, the server logs `db_migration_failed` and `stratakb add` exits with code `3` (`schema`). The message names the SQL file to apply as the database owner with `psql -f`, or the privilege the user is missing. A schema update that waits more than 30 seconds for a lock (another StrataKB process updating the schema, or a long session on a table it changes) stops and names the lock; run it again once the other process is done.
 
 ## An older layer lost a folder after upgrading
 

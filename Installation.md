@@ -4,9 +4,9 @@ You need [Docker](https://docs.docker.com/get-docker/), [uv](https://docs.astral
 
 ```mermaid
 flowchart LR
-    a["1. Clone"] --> b["2. docker compose up -d<br/>Postgres on 5433"]
-    b --> c["3. uv sync"]
-    c --> d["4. stratakb add<br/>a folder"]
+    a["1. Clone"] --> c["2. uv sync"]
+    c --> b["3. stratakb db up<br/>Postgres on 5433"]
+    b --> d["4. stratakb add<br/>a folder"]
     d --> e["Connect a client"]
 ```
 
@@ -19,13 +19,35 @@ cd StrataKB
 
 The defaults match the Docker database, so on your own machine you need no settings file. To change the passwords, see [Passwords](#passwords).
 
-## 2. Start the database
+## 2. Install the server
 
 ```bash
-docker compose up -d
+uv sync
 ```
 
-This starts PostgreSQL 16 with pgvector on port **5433**, so it doesn't collide with a PostgreSQL already running on 5432. On the first start of an empty data volume, Docker runs these files:
+This also installs the `stratakb` command. `uv run stratakb add <folder>` adds a folder; `uv run stratakb` (or `stratakb serve`, or `python -m stratakb`) starts the MCP server.
+
+The server answers its client at once and loads the embedding model in the background; a search sent before the model is ready waits for it. The first start downloads the embedding model (about 420 MB) and the first `strata_ask` downloads the reranker (about 90 MB), both into your Hugging Face cache. After that, both load from the cache, and StrataKB works offline unless you turn on a provider listed in [Where your data goes](#where-your-data-goes).
+
+## 3. Start the database
+
+```bash
+uv run stratakb db up
+```
+
+This starts PostgreSQL 16 with pgvector in the Docker container `stratakb-db`, on `127.0.0.1:5433`, so it doesn't collide with a PostgreSQL already running on 5432. The data lives in the Docker volume `stratakb-data`. The command waits until the database accepts connections and builds the schema before it returns.
+
+- Run it again any time: a running database is left alone, and a stopped one is started with its data.
+- `uv run stratakb db down` stops the container and keeps the volume.
+- `--port` picks another host port when the container is first created.
+- If it prints a `DATABASE_URL=` line, your settings point at another database: put that line where it says.
+- With no `docker` on `PATH`, or the Docker daemon not running, it exits with code 3 and says which.
+
+It creates no `strata_readonly` role, so the SQL inspection tools stay off until you apply `db/03_readonly_role.sql` (see [Roles and Audit](Roles-and-Audit#read-only-sql)).
+
+### Docker Compose, for development
+
+A checkout also has a `docker-compose.yml` with the same database on port 5433 (container `strata-postgres`), which creates the read-only role too. Run `docker compose up -d`, or `stratakb db up`, not both on the same port. On the first start of an empty volume, Docker runs these files:
 
 | File | Creates |
 | --- | --- |
@@ -42,17 +64,7 @@ Any empty PostgreSQL 16 database with pgvector works as well. The server and `st
 
 ### The schema
 
-The schema files ship inside the package. At startup, and before `stratakb add` writes anything, StrataKB applies every numbered migration the database is missing, in order, and records it in `strata_core.schema_migrations`. An existing database is brought up to date the same way, so upgrading needs no manual SQL step. If the database user may not change the schema, the error names the SQL file to apply as the database owner.
-
-## 3. Install the server
-
-```bash
-uv sync
-```
-
-This also installs the `stratakb` command. `uv run stratakb add <folder>` adds a folder; `uv run stratakb` (or `stratakb serve`, or `python -m stratakb`) starts the MCP server.
-
-The server answers its client at once and loads the embedding model in the background; a search sent before the model is ready waits for it. The first start downloads the embedding model (about 420 MB) and the first `strata_ask` downloads the reranker (about 90 MB), both into your Hugging Face cache. After that, StrataKB works offline unless you turn on a provider listed in [Where your data goes](#where-your-data-goes).
+The schema files ship inside the package. At startup, and before `stratakb add` writes anything, StrataKB applies every numbered migration the database is missing, in order, and records it in `strata_core.schema_migrations`. An existing database is brought up to date the same way, so upgrading needs no manual SQL step. If the database user may not change the schema, the error names the SQL file to apply as the database owner; a user without `USAGE` on the StrataKB schemas is told which privilege is missing. A schema update waits at most 30 seconds for a lock another process holds, then stops and names the lock.
 
 ## 4. Check that it runs
 
