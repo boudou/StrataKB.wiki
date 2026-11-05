@@ -23,7 +23,7 @@ The `stratakb add` command has no role check: whoever can reach the database wit
 
 ## Audit log
 
-Searches and changes to layers and documents are written to `strata_core.audit_log`, with the user, the tool, the parameters and the time. Feedback (`strata_feedback`) and learning resets (`strata_reset_learning`) are not audited yet. Admins query it with `strata_admin_audit_log`:
+Searches and changes to layers and documents are written to `strata_core.audit_log`, with the user, the tool, the parameters and the time. Admins query it with `strata_admin_audit_log`:
 
 ```
 strata_admin_audit_log(user_id="alice", from_date="2026-11-01", limit=50)
@@ -33,6 +33,10 @@ strata_admin_audit_log(tool_name="strata_delete_knowledge_layer")
 Parameters that look like secrets, such as API keys and passwords, are redacted before they are written.
 
 Each `stratakb add` run writes one entry with the tool name `cli:add`, the folder, the run id and the counts per outcome (no file names). Its user is `STRATA_USER` when you set it, otherwise `os:` plus your login name, a name nobody verified.
+
+`strata_feedback` and `strata_reset_learning` each write one entry. A feedback entry holds the interaction id and the rating, not the suggested query or layer; a reset entry names the layer, or says it reset everything.
+
+Each `strata_apply_preset` run writes one entry with the layer, whether it was created, updated or already up to date, the names of the settings that changed (never their values) and the number of documents and chunks ingested. A refused run writes none.
 
 ## Read-only SQL
 
@@ -48,10 +52,10 @@ flowchart TD
 ```
 
 - The tools are registered only when `READONLY_DATABASE_URL` is set.
-- At startup the server removes them again when that role is a superuser, a member of a superuser role, a member of `pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program` or `pg_signal_backend`, or cannot be checked (for example, the database is unreachable; restart the server once it is up). The Docker `strata` user is a superuser, so it is refused.
+- At startup the server removes them again when that role is a superuser, a member of a superuser role, a member of `pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program` or `pg_signal_backend`, or cannot be checked within 5 seconds (for example, the database is unreachable; restart the server once it is up). The Docker `strata` user is a superuser, so it is refused.
 - `strata_admin_health` says which applies under `sql_tools`.
 
-Point `READONLY_DATABASE_URL` at the `strata_readonly` role from `db/03_readonly_role.sql`. That role can read four tables only:
+Point `READONLY_DATABASE_URL` at the `strata_readonly` role from `db/03_readonly_role.sql`. That role can read five tables only:
 
 | Table | Holds |
 | --- | --- |
@@ -59,6 +63,7 @@ Point `READONLY_DATABASE_URL` at the `strata_readonly` role from `db/03_readonly
 | `strata_core.ingestion_runs` | Ingestion history |
 | `strata_core.ingested_files` | The files tracked per layer |
 | `strata_vectors.chunks` | The chunks and their vectors |
+| `strata_vectors.documents` | The extracted text of each document version |
 
 It cannot read the audit log, the users table or anything in `strata_learning`, and a table added later needs a `GRANT` by name. Existing databases get these grants when the server starts.
 

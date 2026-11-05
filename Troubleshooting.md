@@ -17,7 +17,7 @@ flowchart TD
 
 ## The client says the server failed to start
 
-- **Local-only refusal.** With `STRATA_LOCAL_ONLY=true` the server refuses to start while a setting would send content off this machine. The error names each setting; unset it or turn the switch off. See [Where your data goes](Installation#where-your-data-goes).
+- **Local-only refusal.** With `STRATA_LOCAL_ONLY=true` the server refuses to start while a setting would send content off this machine. The error names each setting; unset it or turn the switch off. `stratakb add` refuses the same way (exit `2`, reason `local_only`) when the embedding path would leave the machine. See [Where your data goes](Installation#where-your-data-goes).
 - **Something printed to stdout.** The MCP protocol uses stdout, and logs go to stderr. If you added a `print()` while debugging, remove it.
 - **Wrong path.** The `--directory` in your MCP configuration must point at the cloned folder.
 

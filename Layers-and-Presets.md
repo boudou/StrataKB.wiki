@@ -25,6 +25,7 @@ It creates one layer for the folder, named after it, and ingests what it finds. 
 ```mermaid
 flowchart LR
     cmd["stratakb add &lt;folder&gt;"] --> plan["Plan: which layer,<br/>which files, what changed"]
+    cmd -->|"STRATA_LOCAL_ONLY on and<br/>embedding leaves the machine"| stop
     plan -->|"broad path or<br/>large run"| ask{"Confirmed?<br/>prompt, --allow-broad, --yes"}
     ask -->|"no"| stop["Refuse, nothing written<br/>(exit 2)"]
     ask -->|"yes"| apply
@@ -64,7 +65,7 @@ Some runs need a yes first. At a terminal the command asks; in a script it refus
 | --- | --- |
 | `0` | Done |
 | `1` | Some files failed (the rest are stored), or an unexpected error (`internal_error`) |
-| `2` | Refused or a usage error; nothing written |
+| `2` | Refused (including `local_only`) or a usage error; nothing written |
 | `3` | The database is unreachable, or its schema can't be updated |
 | `130` | Interrupted; stored files stay, and the next run carries on |
 

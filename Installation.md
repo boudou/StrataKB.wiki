@@ -110,14 +110,14 @@ By default nothing leaves this machine except what you choose to send: your docu
 | PostgreSQL | Documents, chunks, stored queries, audit entries | `DATABASE_URL` (always) | No |
 | Your MCP client and its language model | Retrieved text, sources | Every search and ask | No |
 | Anthropic query rewriting | Questions and layer descriptions | `ANTHROPIC_API_KEY` | Yes |
-| Rewrite endpoint on another host | Questions and layer descriptions | `QUERY_REWRITE_PROVIDER=openai_compatible` with `QUERY_REWRITE_BASE_URL` | Yes |
+| Rewrite endpoint on another host | Questions and layer descriptions | `QUERY_REWRITE_PROVIDER=openai_compatible` with `QUERY_REWRITE_BASE_URL` and `QUERY_REWRITE_MODEL` set | Yes |
 | OpenAI embeddings | Documents and questions | `EMBEDDING_BACKEND=openai` without `EMBEDDING_BASE_URL` | Yes |
 | Embedding server on another host | Documents and questions | `EMBEDDING_BASE_URL` | Yes |
 | Hugging Face downloads | Nothing about your documents; model files come in | The first start, the first `stratakb add` and the first `strata_ask` | Yes |
 
 A rewrite endpoint or embedding server on this machine (`127.0.0.1`, `::1` or `localhost`) is allowed with the switch on.
 
-With `STRATA_LOCAL_ONLY=true` the server refuses to start while any blocked path is configured, and the error names each setting that caused it. The embedding calls and query rewriting check the switch again on every call. Models load from local files only; a model that is not installed fails with a message that says how to install it. The switch does not cover the database: `DATABASE_URL` may point at a team server on purpose.
+With `STRATA_LOCAL_ONLY=true` the server refuses to start while any blocked path is configured, and the error names each setting that caused it. The embedding calls and query rewriting check the switch again on every call. Models load from local files only; a model that is not installed fails with a message that says how to install it. The switch does not cover the database: `DATABASE_URL` may point at a team server on purpose. `stratakb add` checks the embedding path before it starts: with a blocked one configured it refuses with exit `2` (`reason` `local_only` in `--json`), names the setting and writes nothing. Requests to `EMBEDDING_BASE_URL` and `QUERY_REWRITE_BASE_URL` never carry `OPENAI_API_KEY`, `OPENAI_ORG_ID` or `OPENAI_PROJECT_ID`.
 
 `strata_admin_health` always lists the switch (`local_only`) and the active outbound providers (`outbound`: provider, purpose, what it sends, destination host and the setting that turns it on). It never shows keys, credentials, paths or ports.
 
