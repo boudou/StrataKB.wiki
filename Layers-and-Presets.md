@@ -98,13 +98,15 @@ Files whose names look like secrets are skipped without being opened, on every r
 | OpenAPI and AsyncAPI YAML | One chunk per operation |
 | Other YAML | One text per file, then size |
 
-Every chunk is prefixed with `[layer > file > Page N]` before it is embedded, so a passage keeps its context. For formats split by section, N is the section's number.
+Each stored chunk is the document's own text as its parser extracted it. Where the chunk sits (`[layer > file > headings]` for Markdown and HTML, `[layer > file > Page N]` otherwise) is added only to the text that is embedded, so semantic search keeps the context while results and keyword search see only the document's words. A Markdown or HTML section holds its own heading once; the heading chain is in the chunk's `section_path` metadata. Chunks stored by earlier versions keep their bracketed prefix until their file is ingested again.
+
+The server also keeps each document's extracted text, once per version, and every chunk records where it sits in that text. The version goes up only when the text changes, and an old version is removed once no chunk uses it.
 
 ```mermaid
 flowchart LR
     f["Files"] --> p["Parse<br/>per format"]
     p -->|"no text"| s["Skip"]
-    p --> c["Chunk"] --> x["Prefix<br/>[layer > file > Page N]"] --> e["Embed"] --> v[("pgvector")]
+    p --> c["Chunk<br/>(the document's own text)"] --> x["Add context for the embedding only<br/>[layer > file > headings or Page N]"] --> e["Embed"] --> v[("Store the document text<br/>and its chunks")]
 ```
 
 - Empty files and files with no text are skipped (`no_text`), not reported as failures.
@@ -150,6 +152,7 @@ chunk_config: {chunk_size: 1200, chunk_overlap: 150}
 routing_patterns:            # questions matching any of these search this layer first
   - '\brunbooks?\b'
   - '\b(failover|incident|on-?call)\b'
+answer_mode: grounded        # or extractive; grounded when left out
 sources:
   - name: runbooks
     path: runbooks            # relative to the preset file
@@ -174,6 +177,8 @@ flowchart TD
     s -->|no| k["Skip, report the download link"]
 ```
 
+The **answer_mode** says how the layer's questions are to be answered: `grounded` (the default), where your client writes the answer from the cited passages, or `extractive`, for layers where paraphrase is not acceptable, answered with the document's own sentences. Any other value is refused. Applying a preset again sets the mode of an existing layer, and `strata_list_knowledge_layers` shows it. The server records the mode but does not act on it yet.
+
 ## Writing a good description
 
 The description is used twice: it tells people what the layer holds, and it tells the query rewriter which terms the layer uses. *"SEPA rulebooks: SCT, SCT Inst, SDD Core; reason codes such as AC04 and AM05"* helps `strata_ask` far more than *"Payments docs"*.
@@ -190,6 +195,8 @@ flowchart LR
     s -->|">= 0.2"| l["Search those layers"]
     s -->|"no layer reaches 0.2"| all["Search all layers"]
 ```
+
+A routed search that finds fewer results than asked for, or only low-confidence ones, is run again across all layers; see [When routing finds too little](Asking-and-Searching#when-routing-finds-too-little).
 
 ## Examples
 

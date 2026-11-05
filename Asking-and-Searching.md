@@ -18,7 +18,27 @@ flowchart TD
 | Default results | 10 per query | 5 |
 | Filters | `layers` | `layers`, `metadata_filter` |
 
-Both run the same hybrid search. It combines vector similarity, which finds passages with the same meaning, with PostgreSQL full-text search, which finds the exact words. The two rankings are merged with Reciprocal Rank Fusion.
+Both run the same hybrid search. It combines vector similarity, which finds passages with the same meaning, with PostgreSQL full-text search, which finds the exact words. The two rankings are merged with Reciprocal Rank Fusion. A passage found only by its words would rank below every passage found by meaning, so the best full-text matches keep `HYBRID_KEYWORD_SLOTS` places (1 by default, `0` turns it off): an exact term such as a reason code or a message name still comes back when the embedding misses it.
+
+Results quote the document's own text. Each one carries its `similarity`, how close the question and the passage are in meaning (cosine, up to 1), next to the fused rank `score`.
+
+## When routing finds too little
+
+When you give no `layers`, routing picks them. If the routed search returns fewer results than `top_k`, or only low-confidence ones, it runs again across all layers, and the response says so:
+
+```json
+"routing_fallback": {"reason": "insufficient_results", "searched_layers": "all"}
+```
+
+The reason is `insufficient_results` or `low_confidence`. Layers you name yourself are never broadened.
+
+```mermaid
+flowchart LR
+    q["Question, no layers"] --> r["Search the routed layers"]
+    r --> c{"Fewer than top_k results,<br/>or confidence low?"}
+    c -->|no| out["Results"]
+    c -->|yes| all["Search all layers"] --> out2["Results +<br/>routing_fallback"]
+```
 
 `strata_ask` runs these steps:
 
@@ -75,21 +95,31 @@ Small models often wrap their answer in prose or a code fence; StrataKB takes th
 
 ## Confidence
 
-Each `strata_ask` response carries a confidence level, based on the reranker's scores (or the similarity scores when reranking is off):
+Each `strata_ask` response carries a confidence level and the scale it was judged on, `basis`:
+
+- `rerank` (reranking on, the default): the reranker's relevance probability for each passage, from 0 to 1.
+- `similarity` (reranking off): the cosine similarity between the question and each passage.
 
 ```mermaid
 flowchart TD
-    t{"Best score >= 0.8 and<br/>3+ results >= 0.6?"} -->|yes| high["high"]
-    t -->|no| m{"Best score >= 0.6?"}
+    t{"Best score >= high and<br/>3+ results >= medium?"} -->|yes| high["high"]
+    t -->|no| m{"Best score >= medium?"}
     m -->|yes| med["medium"]
     m -->|no| low["low + warning"]
 ```
 
+| Basis | high | medium |
+| --- | --- | --- |
+| `rerank` | 0.8 | 0.5 |
+| `similarity` | 0.6 | 0.45 |
+
 | Level | Means |
 | --- | --- |
-| `high` | The best match scores 0.8 or more, and at least three results score 0.6 or more |
-| `medium` | The best match scores 0.6 or more |
-| `low` | Nothing scores 0.6. The response includes a warning; try other terms or another layer |
+| `high` | The best match reaches the high mark, and at least three results reach the medium mark |
+| `medium` | The best match reaches the medium mark |
+| `low` | Nothing reaches the medium mark. The response includes a warning; try other terms or another layer |
+
+These thresholds are provisional until the evaluation suite measures them. Confidence stored for questions asked before this scale was introduced is on the old one.
 
 Treat `low` as "the knowledge base probably doesn't cover this".
 
