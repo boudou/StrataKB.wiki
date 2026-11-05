@@ -91,7 +91,7 @@ Files whose names look like secrets are skipped without being opened, on every r
 | DOCX | Paragraphs, then tables as text rows, grouped into about 3,000 characters, then size |
 | Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections |
 | Plain text: `.txt`, `.rst`, `.adoc` | Size |
-| CSV | One chunk per row (the first 10,000 rows), each value labelled with its column header |
+| CSV | One chunk per row (the first 10,000 rows; a longer file is flagged `truncated`), each value labelled with its column header |
 | JSON | One readable text per file, then size |
 | XSD | One chunk per complex type or element group |
 | XML (other than XSD) | One readable text per file, then size |
@@ -111,6 +111,7 @@ flowchart LR
 
 - Empty files and files with no text are skipped (`no_text`), not reported as failures.
 - A PDF that looks scanned (fewer than half its pages have text, or under 200 characters per page on average) is stored for the text it has and **flagged** with `probably_scanned`. Run it through an OCR tool such as `ocrmypdf` and ingest the result. Built-in OCR is on the [roadmap](https://github.com/boudou/StrataKB#roadmap).
+- A CSV file over 10,000 rows is stored for its first 10,000 rows and **flagged** with `truncated`; the server log (`csv_truncated`) says how many rows were left out. Split the file to make every row searchable.
 
 ## From your MCP client
 
@@ -167,17 +168,24 @@ uv run python scripts/apply_preset.py presets/runbooks.yaml              # build
 uv run python scripts/apply_preset.py presets/runbooks.yaml --docs-root /srv/docs
 ```
 
-The `strata_apply_preset` tool does the same from a client. **Applying a preset again deletes the layer's chunks and ingests every source again.** The layer's description, `chunk_config` and `routing_patterns` are set only when the layer is created; to change them, delete the layer with `strata_delete_knowledge_layer` and apply the preset again. Folders that are missing are skipped and reported with their `download` link.
+The `strata_apply_preset` tool does the same from a client. Folders that are missing are skipped and reported with their `download` link.
+
+To change a layer, edit its preset and apply it again; there is no need to delete the layer first. The layer takes the preset's `display_name`, `description`, `metadata_schema`, `chunk_config`, `routing_patterns` and `answer_mode`, the result lists the settings that changed (`layer_changes`), and the chunks are rebuilt from the sources. A layer with the same name that was not made by this preset (made with `stratakb add`, `strata_create_knowledge_layer` or another preset) is refused and left unchanged: rename the preset's `name`, or delete that layer. A layer created before origins were recorded is taken over by the preset. `strata_apply_preset` with `dry_run=true` also lists the settings that would change (`layer_check`: `would_create`, `would_update`, `unchanged` or `refused`); the script's `--dry-run` only parses the files and needs no database.
 
 ```mermaid
 flowchart TD
-    y["preset.yaml"] --> l["Create the layer if it is new,<br/>then clear its chunks"]
+    y["preset.yaml"] --> e{"Layer exists?"}
+    e -->|no| c["Create the layer"]
+    e -->|"yes, made by this preset"| u["Update the settings that differ"]
+    e -->|"yes, made another way"| r["Refuse: nothing changed"]
+    c --> l["Clear the layer's chunks"]
+    u --> l
     l --> s{"For each source:<br/>folder exists?"}
     s -->|yes| i["Ingest"]
     s -->|no| k["Skip, report the download link"]
 ```
 
-The **answer_mode** says how the layer's questions are to be answered: `grounded` (the default), where your client writes the answer from the cited passages, or `extractive`, for layers where paraphrase is not acceptable, answered with the document's own sentences. Any other value is refused. Applying a preset again sets the mode of an existing layer, and `strata_list_knowledge_layers` shows it. The server records the mode but does not act on it yet.
+The **answer_mode** says how the layer's questions are to be answered: `grounded` (the default), where your client writes the answer from the cited passages, or `extractive`, for layers where paraphrase is not acceptable, answered with the document's own sentences. Any other value is refused. Applying a preset again sets the mode of an existing layer when the preset gives one (a preset without `answer_mode` leaves it alone), and `strata_list_knowledge_layers` shows it. The server records the mode but does not act on it yet.
 
 ## Writing a good description
 
