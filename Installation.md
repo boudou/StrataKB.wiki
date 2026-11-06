@@ -25,9 +25,9 @@ The defaults match the Docker database, so on your own machine you need no setti
 uv sync
 ```
 
-This also installs the `stratakb` command. `uv run stratakb add <folder>` adds a folder; `uv run stratakb` (or `stratakb serve`, or `python -m stratakb`) starts the MCP server.
+This also installs the `stratakb` command. `uv run stratakb add <folder>` adds a folder; `uv run stratakb receipt <id>` opens a receipt (`--json` for the tool's form); `uv run stratakb` (or `stratakb serve`, or `python -m stratakb`) starts the MCP server.
 
-The server answers its client at once and loads the embedding model in the background; a search sent before the model is ready waits for it. The first start downloads the embedding model (about 420 MB) and the first `strata_ask` downloads the reranker (about 90 MB), both into your Hugging Face cache. After that, both load from the cache, and StrataKB works offline unless you turn on a provider listed in [Where your data goes](#where-your-data-goes).
+The server answers its client at once and loads the embedding model in the background; a search sent before the model is ready waits for it. The first start downloads the embedding model (about 420 MB) and the first `strata_ask` downloads the reranker (about 90 MB), both into your Hugging Face cache. After that, both load from the cache, and StrataKB works offline unless you turn on a provider listed in [Where your data goes](#where-your-data-goes). A model setting that names a folder (`EMBEDDING_MODEL=C:\models\mpnet`, `RERANKING_MODEL=/opt/models/reranker`) loads from that folder only: a folder that is missing or holds no model fails with a message naming the setting and the folder, and nothing is downloaded. With `HF_HUB_OFFLINE` or `TRANSFORMERS_OFFLINE` set, a model missing from the Hugging Face cache fails with a message naming that variable.
 
 ## 3. Start the database
 
@@ -60,7 +60,7 @@ The server applies the remaining schema changes itself (see [The schema](#the-sc
 
 ### Any other PostgreSQL
 
-Any empty PostgreSQL 16 database with pgvector works as well. The server and `stratakb add` create the schema on first use, as long as the user in `DATABASE_URL` may create the `vector` and `pg_trgm` extensions. Use pgvector 0.8 or later for complete results: older versions work, but a filtered search can return fewer results than it asks for, and the server logs `hnsw_iterative_scan_unavailable`. After upgrading an existing database's image, run `ALTER EXTENSION vector UPDATE;`. The `strata_readonly` role is not created for you: apply `db/03_readonly_role.sql` with `psql` as the owner of the schemas if you want the SQL tools (see [Roles and Audit](Roles-and-Audit#read-only-sql)).
+Any empty PostgreSQL 16 database with pgvector works as well. The server and `stratakb add` create the schema on first use, as long as the user in `DATABASE_URL` may create the `vector` and `pg_trgm` extensions. Before it creates anything, it names the database it sets up as `host:port/database` (never the user or password): in the server log (`setting_up_database`) and on stderr in `stratakb add`. It refuses to set up in `postgres` or in a database whose name starts with `template`, which usually means `DATABASE_URL` points at the wrong database: create one for StrataKB (`CREATE DATABASE strata;`) and point `DATABASE_URL` at it. A StrataKB schema already in such a database keeps working. Use pgvector 0.8 or later for complete results: older versions work, but a filtered search can return fewer results than it asks for, and the server logs `hnsw_iterative_scan_unavailable`. After upgrading an existing database's image, run `ALTER EXTENSION vector UPDATE;`. The `strata_readonly` role is not created for you: apply `db/03_readonly_role.sql` with `psql` as the owner of the schemas if you want the SQL tools (see [Roles and Audit](Roles-and-Audit#read-only-sql)).
 
 ### The schema
 

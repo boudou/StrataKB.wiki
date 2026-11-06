@@ -42,6 +42,8 @@ The server brings the schema up to date by itself: at startup, and before `strat
 
 If the database user may not change the schema, the server logs `db_migration_failed` and `stratakb add` exits with code `3` (`schema`). The message names the SQL file to apply as the database owner with `psql -f`, or the privilege the user is missing. A schema update that waits more than 30 seconds for a lock (another StrataKB process updating the schema, or a long session on a table it changes) stops and names the lock; run it again once the other process is done.
 
+If it refuses to set up the schema in `postgres` or a `template…` database, `DATABASE_URL` names the wrong database. Create one for StrataKB (`CREATE DATABASE strata;`) and point `DATABASE_URL` at it; the log line `setting_up_database` (and `stratakb add` on stderr) shows which `host:port/database` it is about to set up.
+
 If the update keeps saying the read-only grants are still there after `06_readonly_grants.sql` ran, `strata_readonly` gets that access another way: from a `PUBLIC` grant or a role it belongs to, such as `pg_read_all_data`. 06 does not remove those; revoke them by hand as the database owner.
 
 ## An older layer lost a folder after upgrading
@@ -75,7 +77,7 @@ One of that layer's routing patterns matches common words. Make the patterns mor
 
 ## Results look out of date
 
-Results are cached for `CACHE_TTL_SECONDS` (600 by default). Ingesting into a layer clears that layer's cache, in every process that serves it (checked at most every 2 seconds). To rule the cache out, set `CACHE_ENABLED=false`.
+Results are cached for `CACHE_TTL_SECONDS` (600 by default). A change to any layer, such as an ingestion, clears the whole cache in every process that serves it (checked at most every 2 seconds). To rule the cache out, set `CACHE_ENABLED=false`.
 
 ## Still stuck
 

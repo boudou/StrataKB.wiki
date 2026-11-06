@@ -28,7 +28,7 @@ uv run stratakb db up        # the database, in Docker on 127.0.0.1:5433
 uv run stratakb add path/to/docs
 ```
 
-It creates a layer named after the folder and reads the documents in it: PDF, Word, Markdown, HTML, plain text and more. It skips files that look like secrets, code or build output, and lists every file it skipped. Run it again after you edit the documents: it reads only what changed.
+It creates a layer named after the folder and reads the documents in it: PDF, Word, Markdown, HTML, plain text and more. It skips files that look like secrets, code or build output, and names the files it skipped (up to five per reason; `--json` lists them all). Run it again after you edit the documents: it reads only what changed.
 
 The first run downloads a model of about 420 MB, and the first question downloads one of about 90 MB. To keep everything on this machine, see [Where your data goes](Installation#where-your-data-goes).
 
@@ -86,4 +86,4 @@ flowchart LR
     pg --- pg_schemas
 ```
 
-Source code and issues: https://github.com/boudou/StrataKB. Next up, in the [roadmap](https://github.com/boudou/StrataKB#roadmap): answers you can prove, with every quote and fact checked against its source.
+Source code and issues: https://github.com/boudou/StrataKB. Already in: `strata_verify` checks every quote and fact of a drafted answer against the cited passages and issues a receipt you can open outside the chat. Next up, in the [roadmap](https://github.com/boudou/StrataKB#roadmap): the rest of answers you can prove.

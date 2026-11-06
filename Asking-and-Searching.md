@@ -24,7 +24,7 @@ Results quote the document's own text. Each `strata_search` result, and each chu
 
 ## When routing finds too little
 
-When you give no `layers`, routing picks them. If the routed search returns fewer results than `top_k`, or only low-confidence ones, it runs again across all layers, and the response says so:
+When you give no `layers`, routing picks them. If the routed search returns fewer results than `top_k`, or only low-confidence ones, it runs again across all layers. The `strata_search` response, and a `detailed` `strata_ask` response, say so:
 
 ```json
 "routing_fallback": {"reason": "insufficient_results", "searched_layers": "all"}
@@ -110,7 +110,7 @@ flowchart LR
 - **Quotes:** every quoted span (`"…" [S2]`) must appear in the passage it cites, as whole words; `...` marks an omission, and each part around it needs at least two words.
 - **Facts:** every number, date, amount, percentage, code (`AC01`, `pacs.008`, an IBAN) and clause reference outside the quotes must appear in a passage, after normalising: `30 days` matches `thirty (30) days`, `EUR 1.000,00` matches `1000 EUR`, `2026-11-04` matches `4 November 2026`.
 - **Citations:** an `[S5]` when four passages were given is flagged.
-- The result is `verified` with a `receipt_id` (open it with `strata_get_receipt`), or `flagged` with up to 50 flags such as `"13 days" not found in S1–S4`. Drafts are capped at 50,000 characters.
+- The result is `verified` with a `receipt_id` (open it with `strata_get_receipt`, or from a terminal with `stratakb receipt <id>`, which marks each quote `>>> <<<` in its context; `--json` prints the tool's response), or `flagged` with up to 50 flags such as `"13 days" not found in S1–S4`. Drafts are capped at 50,000 characters.
 - The checks run in Python, without a model, so nothing leaves the machine. They catch a changed quote or fact, not a paraphrase that changes the meaning without changing a fact.
 
 ## Parameters

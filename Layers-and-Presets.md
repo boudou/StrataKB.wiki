@@ -96,7 +96,7 @@ Files whose names look like secrets are skipped without being opened, on every r
 | JSON | One readable text per file, then size |
 | XSD | One chunk per complex type or element group |
 | XML (other than XSD) | One readable text per file, then size |
-| OpenAPI and AsyncAPI YAML | One chunk per operation |
+| OpenAPI and AsyncAPI YAML | One chunk per OpenAPI operation, or per AsyncAPI channel |
 | Other YAML | One text per file, then size |
 
 Each stored chunk is the document's own text as its parser extracted it. Where the chunk sits (`[layer > file > headings]` for Markdown and HTML, `[layer > file > Page N]` otherwise) is added only to the text that is embedded, so semantic search keeps the context while results and keyword search see only the document's words. A Markdown or HTML section holds its own heading once; the heading chain is in the chunk's `section_path` metadata. Chunks stored by earlier versions keep their bracketed prefix until their file is ingested again.
@@ -198,7 +198,7 @@ To change a layer, edit its preset and apply it again; there is no need to delet
 flowchart TD
     y["preset.yaml"] --> e{"Layer exists?"}
     e -->|no| c["Create the layer"]
-    e -->|"yes, made by this preset"| u["Update the settings that differ"]
+    e -->|"yes, made by this preset<br/>or with no recorded origin"| u["Update the settings that differ<br/>(none when up to date)"]
     e -->|"yes, made another way"| r["Refuse: nothing changed"]
     c --> l["Clear the layer's chunks"]
     u --> l
@@ -220,7 +220,7 @@ Routing patterns are Python regular expressions, matched without regard to case.
 ```mermaid
 flowchart LR
     q["Question<br/>(no layers given)"] --> m["A routing pattern matches:<br/>0.7"]
-    a["Learned affinity<br/>x 0.3"] --> s["Score per layer"]
+    a["Learned affinity ≥ 0.6<br/>(counted as 0.8) x 0.3"] --> s["Score per layer"]
     m --> s
     s -->|">= 0.2"| l["Search those layers"]
     s -->|"no layer reaches 0.2"| all["Search all layers"]
