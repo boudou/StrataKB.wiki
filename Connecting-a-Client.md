@@ -9,12 +9,12 @@ sequenceDiagram
     participant D as PostgreSQL
     C->>S: start subprocess (uv run python -m stratakb)
     S->>D: connect, update the schema
+    S->>S: start loading the embedding model in the background (local backend)
     C->>S: initialize, tools/list
     S-->>C: strata_* tools (answered at once)
-    S->>S: load embedding model in the background
     C->>S: tools/call strata_ask
     S->>D: hybrid search (waits for the model if still loading)
-    S-->>C: status, passages with citations
+    S-->>C: status, passages with citations, or the answer and a receipt (extractive)
 ```
 
 ## Configuration
@@ -42,7 +42,7 @@ Add an entry like this to your client's MCP configuration. Many clients read a p
 - `python -m stratakb` and the `stratakb` command start the same server; `"args": ["run", "--directory", "/path/to/StrataKB", "stratakb"]` works too.
 - `STRATA_USER` is the name that appears in the audit log. The user record is created the first time `strata_whoami` is called.
 - `STRATA_ROLE` is `viewer`, `operator` or `admin`. See [Roles and Audit](Roles-and-Audit).
-- Leave out `READONLY_DATABASE_URL` if you don't need the SQL tools; without it they are not offered.
+- Leave out `READONLY_DATABASE_URL` if you don't need the SQL tools; without it they are not offered. `stratakb db up` creates no `strata_readonly` role: apply `db/03_readonly_role.sql` first, or the tools stay off and `strata_admin_health` says why under `sql_tools`.
 - Keep this file out of version control if it holds real passwords.
 
 ## Startup time
@@ -52,6 +52,10 @@ The server answers the client at once: it connects to the database, updates the 
 ## Check the connection
 
 Ask your client to call `strata_admin_health`. It reports whether the database is reachable, whether pgvector is installed and whether all the schemas exist. It also shows the embedding model and vector column checks (`embedding`), whether the SQL tools are on (`sql_tools`), the local-only switch (`local_only`) and the providers that receive data (`outbound`). `strata_whoami` shows the user and role the server sees.
+
+## How the client is told to answer
+
+The server's instructions tell the client to answer only from the passages `strata_ask` returns, cite every claim by passage id and copy numbers, dates and clause numbers verbatim. In grounded mode it calls `strata_verify` before showing the answer. In extractive mode it shows the answer verbatim with its citations. It always shows the receipt id when there is one. The MCP prompt `answer_from_documents` (arguments: `question`, and optional `layers`, comma-separated) gives the same rules for one question. See [Answers you can prove](Asking-and-Searching#answers-you-can-prove).
 
 ## Settings
 
@@ -63,13 +67,13 @@ Settings come from, each overriding the one before: the defaults, your user-leve
 | `QUERY_REWRITE_PROVIDER`, `QUERY_REWRITE_BASE_URL`, `QUERY_REWRITE_MODEL` | Rewrite questions through a local or self-hosted chat model instead; see [Asking and Searching](Asking-and-Searching#query-rewriting) |
 | `EMBEDDING_BACKEND`, `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` | Embed through OpenAI or any OpenAI-compatible server (Ollama, LM Studio, vLLM) instead of the local model |
 | `STRATA_LOCAL_ONLY` | Refuse to start while anything would send content off this machine; see [Where your data goes](Installation#where-your-data-goes) |
-| `RERANKING_ENABLED` | Turn off the cross-encoder on slow machines |
+| `RERANKING_ENABLED` | Turn off reranking of `strata_ask` results on slow machines; extractive answers still use the reranking model |
 | `LEARNING_ENABLED` | Stop recording interactions |
 | `LOG_LEVEL` | `DEBUG` when you investigate a problem; logs go to stderr |
 
 ### Embeddings from a model server
 
-With `EMBEDDING_BACKEND=openai` and `EMBEDDING_BASE_URL` set, StrataKB embeds through any server that speaks the OpenAI embeddings API. Your documents and questions then go to that server and nowhere else; no OpenAI key is needed. For a local Ollama:
+With `EMBEDDING_BACKEND=openai` and `EMBEDDING_BASE_URL` set, StrataKB embeds through any server that speaks the OpenAI embeddings API. Your documents and questions then go to that server and nowhere else; no OpenAI key is needed. Any `EMBEDDING_BACKEND` other than `local` or `openai` is refused with a message naming the setting, so a server such as Ollama uses `openai`. For a local Ollama:
 
 ```bash
 ollama pull nomic-embed-text   # 768 dimensions, matches the default column

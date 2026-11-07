@@ -2,7 +2,7 @@
 
 StrataKB turns folders of your documents into a knowledge base that your AI tools can ask through the Model Context Protocol (MCP). Each folder becomes a **layer**: a searchable collection named after the folder. One PostgreSQL database holds every layer, so a whole team can share one server, with roles and an audit log.
 
-StrataKB finds the passages that answer a question and names the files they come from. Your MCP client writes the answer from them.
+StrataKB finds the passages that answer a question and names the files they come from. Your MCP client writes the answer from them and checks it with `strata_verify`. When a passage comes from a layer in extractive mode, StrataKB answers itself, with the document's own sentences and a receipt.
 
 ## Quick start
 
@@ -56,7 +56,7 @@ Replace `/path/to/StrataKB` with the folder you cloned into, then restart the cl
 
 **4. Ask**
 
-Ask your client a question about the documents, for example *"How do we fail over the database?"*. The client calls StrataKB's `strata_ask` tool, gets back the passages that match and the files they come from, and writes the answer.
+Ask your client a question about the documents, for example *"How do we fail over the database?"*. The client calls StrataKB's `strata_ask` tool and gets back the passages that match and the files they come from. It writes the answer and checks it with `strata_verify`. On an extractive layer, `strata_ask` returns the answer itself: the document's own sentences and a receipt.
 
 No documents at hand? Try the [Python PEPs example](Layers-and-Presets#examples).
 
@@ -77,6 +77,7 @@ flowchart LR
     client["MCP client"] <-->|"stdio (JSON-RPC)"| server["StrataKB server"]
     cli["stratakb add"] --> pg
     server --> model["Local models<br/>embedding + reranker"]
+    cli --> model
     server <--> pg[("PostgreSQL + pgvector")]
     subgraph pg_schemas ["Schemas"]
         core["strata_core<br/>layers, files, users, audit log, receipts"]
@@ -86,4 +87,4 @@ flowchart LR
     pg --- pg_schemas
 ```
 
-Source code and issues: https://github.com/boudou/StrataKB. Already in: `strata_verify` checks every quote and fact of a drafted answer against the cited passages and issues a receipt you can open outside the chat. Next up, in the [roadmap](https://github.com/boudou/StrataKB#roadmap): the rest of answers you can prove.
+Source code and issues: https://github.com/boudou/StrataKB. Already in: `strata_verify` checks every quote and fact of a drafted answer against the cited passages and issues a receipt for a verified draft, which you can open outside the chat. Next up, in the [roadmap](https://github.com/boudou/StrataKB#roadmap): the rest of answers you can prove.

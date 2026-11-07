@@ -47,7 +47,7 @@ flowchart TD
     q["Question"] --> r{"layers given?"}
     r -->|no| route["Route: layer patterns<br/>+ learned affinity"]
     r -->|yes| rw
-    route --> rw["Rewrite: learned rewrite or synonyms,<br/>else the language model (optional)"]
+    route --> rw["Rewrite: add learned synonyms; a proven learned<br/>rewrite, else the language model (optional)"]
     rw --> par["One search per rewritten query"]
     subgraph hs ["Hybrid search, per query"]
         cache{"In cache?"} -->|no| vec["Vector (HNSW)"] & fts["Full-text"]
@@ -57,13 +57,49 @@ flowchart TD
     rrf --> dd["Merge the searches by rank (RRF)"]
     cache -->|yes| dd
     dd --> rr["Cross-encoder rerank<br/>(unless RERANKING_ENABLED=false)"]
-    rr --> pk["Pack passages best first<br/>to ANSWER_TOKEN_BUDGET"]
-    pk --> out["status + passages S1, S2, …<br/>each with its citation"]
+    rr --> ex{"Names a clause or section<br/>in the layers searched?"}
+    ex -->|yes| first["That section first, verbatim"] --> pk
+    ex -->|no| pk["Pack passages best first<br/>to ANSWER_TOKEN_BUDGET"]
+    pk --> m{"A returned passage from an extractive<br/>layer, or mode: extractive asked?"}
+    m -->|no| out["status + passages S1, S2, …<br/>each with its citation"]
+    m -->|yes| x["status + the document's own sentences,<br/>each with its citation, and a receipt"]
 ```
+
+## Answers you can prove
+
+Every claim in an answer can be checked against the document it came from. How the answer is written depends on the mode, which the layer's `answer_mode` chooses:
+
+- **Grounded** (the default): your client writes the answer from the passages, cites them by id and checks the draft with `strata_verify`, which issues a receipt when it passes.
+- **Extractive**: for text that must not be paraphrased, the server [answers with the document's own sentences](#extractive-answers) and a receipt, and your client shows them as they are.
+
+```mermaid
+flowchart TD
+    Q[Question] --> A[strata_ask]
+    A --> S{status}
+    S -->|not_found| N["Say: not in the documents"]
+    S -->|"found, partly_found"| M{mode}
+    M -->|grounded| W["Client writes the answer<br/>from the passages, cites [S1]"] --> V[strata_verify]
+    V -->|flagged| W
+    V -->|verified| R[Receipt]
+    M -->|extractive| X["Server returns the document's<br/>own sentences, shown as they are"] --> R
+```
+
+**The answer contract** is what the server tells the client's model to do, in the instructions it sends when a client connects:
+
+- Answer only from the passages `strata_ask` returns, never from its own knowledge.
+- Cite every claim by passage id, and copy numbers, dates, amounts, codes and clause numbers verbatim.
+- In grounded mode, call `strata_verify` before showing the answer, and fix or drop what it flags. A flag of kind `passage` (a span too wide to check, for example) cannot be fixed by rewriting, so the client says the answer is unverified.
+- In extractive mode, show `answer` verbatim, with each sentence's citation and any note or warning.
+- Show the receipt id when there is one. A `not_found`, a flagged draft and a grounded answer not yet verified have none.
+- When the status is `not_found`, say "not in the documents" and give `next_step`, even if passages came back. When it is `partly_found`, answer what the passages support and say what they leave open. When it is `error`, report the error.
+
+Clients that show MCP prompts also offer the same steps as the prompt `answer_from_documents`, with a `question` and optional comma-separated `layers`. The prompt reads no data and needs no database; the tools it names make their usual role checks.
+
+**The limits.** The instructions are a request to the client, not something the server can enforce: a client can ignore them, skip the check or retype a quote. What you can rely on is the receipt, which holds what the server itself read from the documents and, for a checked answer, the draft it checked. `strata_verify` does not catch a paraphrase that changes the meaning without changing a fact; for layers where that is not acceptable, use `answer_mode: extractive`.
 
 ## What strata_ask returns
 
-By default the answer is short: a status, the mode and the passages, each with its own citation, so the client can quote and cite without matching ids to a list of sources.
+By default the answer is short: a status, the mode and either the passages, each with its own citation, so the client can quote and cite without matching ids to a list of sources, or in extractive mode [the document's own sentences](#extractive-answers).
 
 ```json
 {
@@ -87,12 +123,67 @@ By default the answer is short: a status, the mode and the passages, each with i
 }
 ```
 
-- `status` is `found` when the best passage scores high, `partly_found` when it scores medium, and `not_found` when it scores low or nothing came back. The last two add a `next_step`, such as adding a folder with `stratakb add` when no layer covers the question.
-- `mode` is `grounded`: the client writes the answer from the passages and cites them by id.
+- `status` is `found` when the best passage scores high, `partly_found` when it scores medium, and `not_found` when it scores low or nothing came back. The last two add a `next_step`, such as adding a folder with `stratakb add` when no layer covers the question. In extractive mode it is judged on the sentences instead.
+- `mode` is `grounded`, where the client writes the answer from the passages and cites them by id, or `extractive`, where the server [answers with the document's own sentences](#extractive-answers).
 - Passages come best first and fill a budget of about 1,500 tokens (`ANSWER_TOKEN_BUDGET`), each passage's id, ref and citation counted with its text; the first always comes back, and at most 50 do.
 - A question that names a clause or section (`clause 7.2`, `Article 12`, `§ 4`, `Annex II`, or a bare `4.3.2` or `7(2)(b)`) is looked up exactly in the structure map of the layers searched: that section comes back first, verbatim, with its citation and `status` `found`. When the same number exists in several documents, each one comes back, cited by its file. A reference that matches no section (a bare `7.2` that is a version or an amount) changes nothing. `strata_search` puts the same sections first, marked `"match": "exact"`.
 - `text` is the document's own text, and `ref` names its span in the stored document. The citation gives the file's path relative to the ingested folder, the page (PDFs), the line range and the clause path: the heading or numbered clause the passage sits in (see [Layers and Presets](Layers-and-Presets#structure-and-clauses)).
 - `response_format: "detailed"` returns everything as well: `confidence`, the query variants, `retrieved_chunks` with their ids and scores, and `sources`; there `status` is `ok` and the found, partly found or not found is in `answer_status`.
+
+### Extractive answers
+
+For text that must not be paraphrased, the server answers with the document's own sentences, chosen without a language model. Nothing is rewritten, so nothing can be paraphrased wrongly, and nothing leaves the machine that a grounded answer would not send.
+
+```mermaid
+flowchart LR
+    P["Best passages"] --> S["Whole sentences<br/>they touch"]
+    S --> C["Cross-encoder scores<br/>each against the question"]
+    C --> T{"Any at or above<br/>the threshold?"}
+    T -->|yes| A["Up to 5 sentences within the budget,<br/>word for word, and a receipt"]
+    T -->|no| N["not_found:<br/>no answer, no guess"]
+```
+
+```json
+{
+  "status": "found",
+  "mode": "extractive",
+  "answer": [
+    {
+      "text": "7.2 Either party may end this agreement\nwith ninety days' written notice.",
+      "ref": "d42:1830-1905",
+      "passage": "S1",
+      "citation": {
+        "file": "contracts/acme-msa.md",
+        "page": null,
+        "lines": "30-31",
+        "clause_path": "7 Termination > 7.2 Notice",
+        "layer": "contracts"
+      },
+      "text_origin": "text"
+    }
+  ],
+  "receipt_id": "rcpt_…",
+  "interaction_id": "…"
+}
+```
+
+```mermaid
+flowchart TD
+    P{"Passages to<br/>hand back?"} -->|yes| E{"Any from an extractive layer,<br/>or mode: extractive asked?"}
+    E -->|yes| X[extractive]
+    E -->|no| G[grounded]
+    P -->|no| N["not_found, in the mode asked for,<br/>else the strictest of the layers searched"]
+```
+
+- **When it applies:** the mode follows the passages the answer hands back, after reranking and the token budget. The answer is extractive when any returned passage comes from an extractive layer, exact clause matches included, or when the call passes `mode: "extractive"`. A result with passages from grounded layers only stays grounded, whichever layers were searched. `mode: "grounded"` cannot loosen a result holding a passage from an extractive layer: the answer stays extractive and a `note` says so. With no passages, `not_found` reports the mode asked for, or else extractive if one of the layers searched is.
+- **Each `text`** is exactly the span `ref` names in the stored document, whole sentences only, even when a passage starts or stops inside one. A wrapped line stays in its sentence; headings are left out; abbreviations and clause numbers (`e.g.`, `No.`, `7.2`) do not end one. A sentence from scanned text has `text_origin` `ocr` and a `warning` to check the original page.
+- **Long blocks are not quoted.** Lines without end marks (a price list, a schedule, a log, YAML) run together as one sentence until a blank line, heading or list item. A span over 2,000 characters is never cut and never returned, so a question that only such a block could answer is `not_found`. The best sentences that fit `ANSWER_TOKEN_BUDGET` are returned; the rest are left out.
+- **`receipt_id`** opens the quotes with `strata_get_receipt`. No sentence, no receipt.
+- **`status`** is judged on the sentences, on the same thresholds as above. `not_found` means no sentence that can be quoted scored at or above the threshold, which is the medium one of [Confidence](#confidence) and just as provisional.
+- **A clause the question names** (`clause 7.2`) is quoted sentence by sentence up to the budget, without needing the model.
+- **Passages stored before documents were kept** cannot be quoted: when they are all that matched, the answer is `not_found` with the `note` "Re-ingest this layer to enable extractive answers."
+- **The model:** sentences are scored by the reranking model (`RERANKING_MODEL`), also when `RERANKING_ENABLED=false`. When it cannot load, the call fails with an error rather than answering without it.
+- With `response_format: "detailed"` each sentence also has its `score`, and everything a detailed answer holds comes along, `passages` included.
 
 ## Checking a drafted answer
 
@@ -115,7 +206,7 @@ flowchart LR
 
 ## Parameters
 
-`strata_ask(question, layers=None, include_sources=True, top_k=10, response_format="concise")`
+`strata_ask(question, layers=None, include_sources=True, top_k=10, response_format="concise", mode=None)`
 
 `strata_search(query, layers=None, top_k=5, metadata_filter=None)`
 
@@ -124,10 +215,11 @@ flowchart LR
 - `layers`: a list of layer names. Leave it out to let routing choose.
 - `top_k`: 1 to 50. Keep it low; large results fill the client's context. For `strata_ask` it bounds each search and the merged list; the token budget then decides how many of those passages come back.
 - `metadata_filter`: exact matches on chunk metadata, such as `page` and `total_pages`, for example `{"page": "3"}`.
+- `mode`: `"extractive"` asks for the document's own sentences. `"grounded"` cannot loosen a result holding a passage from an extractive layer. See [Extractive answers](#extractive-answers).
 
 ## Query rewriting
 
-`strata_ask` can turn a question into several searches in the layer's own terms. A language model does the rewriting, and only when a provider is set up; otherwise the question is searched as written. A rewrite proven by earlier use skips the model (see [What the server learns](#what-the-server-learns)).
+`strata_ask` can turn a question into several searches in the layer's own terms. A language model does the rewriting, and only when a provider is set up; otherwise the question is searched as written, with any learned synonyms appended. A rewrite proven by earlier use skips the model (see [What the server learns](#what-the-server-learns)).
 
 | Provider | Settings | What leaves this machine |
 | --- | --- | --- |
@@ -146,7 +238,7 @@ QUERY_REWRITE_BASE_URL=http://127.0.0.1:11434/v1
 QUERY_REWRITE_MODEL=llama3.2
 ```
 
-Small models often wrap their answer in prose or a code fence; StrataKB takes the first JSON list of strings from the reply. When a reply has none, the question is searched as written and the server logs `query_rewrite_json_error`. With `STRATA_LOCAL_ONLY=true` only an endpoint on this machine is allowed; see [Where your data goes](Installation#where-your-data-goes).
+Small models often wrap their answer in prose or a code fence; StrataKB takes the first JSON list of strings from the reply. When a reply has none, the question is searched as written, with any learned synonyms appended, and the server logs `query_rewrite_json_error`. With `STRATA_LOCAL_ONLY=true` only an endpoint on this machine is allowed; see [Where your data goes](Installation#where-your-data-goes).
 
 ## Confidence
 
@@ -192,7 +284,7 @@ strata_feedback(interaction_id, helpful=False, correct_layer="sepa", better_quer
 strata_feedback(interaction_id, helpful=True, chunk_feedback={"<chunk_id>": "outdated"})
 ```
 
-`chunk_feedback` takes the passage ids of the answer (`{"S1": "useful", "S2": "wrong"}`) or chunk ids; values are `useful`, `wrong` or `outdated`.
+`chunk_feedback` takes the passage ids of the answer (`{"S1": "useful", "S2": "wrong"}`) or chunk ids; values are `useful`, `wrong` or `outdated`. An exact clause passage has no chunk id, so it cannot be rated by passage id yet. Any other rating refuses the whole call: it stores nothing, and the error lists the allowed values. When the rating is stored but an extra is not, the status stays `ok`, and `not_stored` and `warning` name each extra that failed.
 
 ## What the server learns
 

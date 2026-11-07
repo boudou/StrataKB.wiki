@@ -29,6 +29,7 @@ flowchart LR
     plan -->|"broad path or<br/>large run"| ask{"Confirmed?<br/>prompt, --allow-broad, --yes"}
     ask -->|"no"| stop["Refuse, nothing written<br/>(exit 2)"]
     ask -->|"yes"| apply
+    plan -->|"name taken, folder overlaps<br/>another layer, nothing to add"| stop
     plan -->|"otherwise"| apply["Create or sync the layer,<br/>ingest, audit"]
     apply --> report["Report and exit code"]
 ```
@@ -48,7 +49,7 @@ flowchart LR
 | `unsupported` | No parser for the format (see [Supported formats](#supported-formats)) |
 | `too_large` | Bigger than `--max-file-size` megabytes (default 50) |
 
-The report lists every skipped and excluded file with its reason.
+The report lists every skipped and excluded file with its reason. It shows control characters from file names and layer names as escapes such as `\x1b` or `\n`, and keeps one line per file, so a file name cannot hide or rewrite what your terminal shows. `--json` writes DEL, C1 controls and bidi overrides as `\uXXXX` escapes and stays valid JSON.
 
 ### Confirmations
 
@@ -88,15 +89,15 @@ Files whose names look like secrets are skipped without being opened, on every r
 
 | Format | Split along |
 | --- | --- |
-| PDF | Pages, then headings and numbered clauses, then size |
-| DOCX | Paragraphs, then tables as text rows, grouped into about 3,000 characters, cut at headings and numbered clauses, then size |
+| PDF | Pages and the file's outline (bookmarks), then headings and numbered clauses, then size |
+| DOCX | Paragraphs and tables (as text rows) in document order, grouped into about 3,000 characters, cut at heading styles, headings and numbered clauses, then size |
 | Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections, cut further at deeper headings and numbered clauses (see [Structure and clauses](#structure-and-clauses)); a `#` line inside a fenced code block is not a heading, headings may be indented up to three spaces or underlined with `===` / `---`, and front matter (a leading `---` block of `key: value` lines) is left out. An HTML page's first `<title>` outside an inline `<svg>` names the section path without being repeated in the text; an SVG's `<title>` stays in the text |
 | Plain text: `.txt`, `.rst`, `.adoc` | Headings and numbered clauses, then size |
 | CSV | One chunk per row (the first 10,000 rows; a longer file is flagged `truncated`), each value labelled with its column header; a column with no header name, or a row's extra values, is labelled by position (`Column 4`); a repeated header name gets a suffix (`Name (2)`) |
 | JSON | One readable text per file, then size |
 | XSD | One chunk per complex type or element group |
 | XML (other than XSD) | One readable text per file, then size |
-| OpenAPI and AsyncAPI YAML | One chunk per OpenAPI operation, or per AsyncAPI channel |
+| OpenAPI and AsyncAPI YAML | One chunk per OpenAPI operation, or per AsyncAPI channel; an OpenAPI schema lists its first 15 properties (a longer one is flagged `truncated`) |
 | Other YAML | One text per file, then size |
 
 Each stored chunk is the document's own text as its parser extracted it. Where the chunk sits (`[layer > file > headings]` for Markdown and HTML, `[layer > file > Page N]` otherwise) is added only to the text that is embedded, so semantic search keeps the context while results and keyword search see only the document's words. A Markdown or HTML section holds its own heading once; the heading chain is in the chunk's `section_path` metadata. Chunks stored by earlier versions keep their bracketed prefix until their file is ingested again.
@@ -105,14 +106,15 @@ The server also keeps each document's extracted text, once per version, and ever
 
 ### Structure and clauses
 
-Chunks follow the document's structure. Each document gets a structure map of its headings and numbered clauses, each with a path such as `7 Termination > 7.2 Termination for cause`, found without any configuration: Markdown, reStructuredText and AsciiDoc headings, numbered headings (`4.3.2`, `7.`, `7(2)(b)`) and keyword headings (`Article 12`, `Section 3`, `Annex II`). A numbered line counts as a clause only when it continues the numbering and follows a blank line, a heading or the end of a sentence, so a numbered list inside a clause, a date or an amount is not one. Table-of-contents entries are skipped.
+Chunks follow the document's structure. Each document gets a structure map of its headings and numbered clauses, each with a path such as `7 Termination > 7.2 Termination for cause`. Most of it needs no configuration: Markdown, reStructuredText and AsciiDoc headings, numbered headings (`4.3.2`, `7.`, `7(2)(b)`) and keyword headings (`Article 12`, `Section 3`, `Annex II`). PDF and Word files also carry structure outside their text, and the map reads it first: each entry of a PDF's outline starts a section on its page, and each Word paragraph styled as a heading (`Heading 1` to `Heading 9`, or any style with an outline level) starts a section at that depth. The headings and clauses found in the text nest inside them. A numbered line counts as a clause only when it continues the numbering and follows a blank line, a heading or the end of a sentence, so a numbered list inside a clause, a date or an amount is not one. In Markdown, a run of `1.` `2.` lines with no subclause among them is an ordered list and adds nothing. Table-of-contents entries are skipped. A preset can add its own section starts with [`structure_patterns`](#presets).
 
-A chunk never crosses a section or a PDF page. A section longer than `chunk_size` is split, and every piece keeps the section's path, which each chunk stores as `clause_path` and each `strata_ask` citation shows. A document with no detectable structure is split by size. Chunks stored before this was added get a clause path when their file changes, or when the layer is rebuilt with `replace_all=True`.
+A chunk never crosses a section or a PDF page. A heading with no text of its own before its first subsection (`7. Termination` directly followed by `7.1 …`) joins that subsection's chunk and carries its path, unless a page starts at the subsection. A section longer than `chunk_size` is split, and every piece keeps the section's path, which each chunk stores as `clause_path` and each `strata_ask` citation shows. A document with no detectable structure is split by size. Chunks stored before this was added get a clause path when their file changes, or when the layer is rebuilt with `replace_all=True`.
 
 ```mermaid
 flowchart LR
-    t["Document text"] --> d{"Headings or<br/>numbered clauses?"}
-    d -->|yes| m["Structure map"] --> s["Cut at each section<br/>and page start"] --> c["Chunks with<br/>clause_path"]
+    o["PDF outline,<br/>Word heading styles"] --> d
+    t["Document text"] --> d{"Headings, numbered clauses<br/>or the layer's structure patterns?"}
+    d -->|yes| m["Structure map"] --> s["Cut at each section and page start;<br/>a bare heading joins its first subsection"] --> c["Chunks with<br/>clause_path"]
     d -->|no| z["Cut at page starts,<br/>split by size"] --> c2["Chunks without<br/>clause_path"]
 ```
 
@@ -125,7 +127,9 @@ flowchart LR
 
 - Empty files and files with no text are skipped (`no_text`), not reported as failures.
 - A PDF that looks scanned (fewer than half its pages have text, or under 200 characters per page on average) is stored for the text it has and **flagged** with `probably_scanned`. Run it through an OCR tool such as `ocrmypdf` and ingest the result. Built-in OCR is on the [roadmap](https://github.com/boudou/StrataKB#roadmap).
-- A CSV file over 10,000 rows is stored for its first 10,000 rows and **flagged** with `truncated`; the server log (`csv_truncated`) says how many rows were left out. Split the file to make every row searchable.
+- A CSV file over 10,000 rows is stored for its first 10,000 rows and **flagged** with `truncated`; the result's `count` says how many rows were left out, as does the server log (`csv_truncated`). Split the file to make every row searchable.
+- An OpenAPI file lists the first 15 properties of each schema and says how many more there are. When a schema is cut this way, the file is **flagged** with `truncated`, and `count` holds the properties left out over the whole file, because those properties are not searchable.
+- A PDF whose outline has more than 10,000 entries or goes deeper than nine levels is stored with its full text and **flagged** with `truncated`.
 
 ## From your MCP client
 
@@ -157,7 +161,7 @@ flowchart LR
 | `skipped`: not stored | `secret`, `no_text` |
 | `removed` | `deleted`, `not_selected`, `secret`, `no_text` |
 | `failed`: keeps its earlier chunks | `read_error` (could not be read), `parse_error` (the parser rejected it), `embed_error` (embedding or storing failed) |
-- The response reports `files_added`, `files_updated`, `files_unchanged`, `files_removed`, `files_skipped` and `files_flagged`.
+- The response reports `files_added`, `files_updated`, `files_unchanged`, `files_removed`, `files_skipped` and `files_flagged`. Each failed file is listed in `errors` with its reason and a short message. Each flagged file is listed in `flagged`, for example `{"file": "codes.csv", "reason": "truncated", "count": 1234}`, where `count` is null when the parser did not count what it left out. Both lists are null when empty. `stratakb add` prints flagged files in a `Flagged:` section after `Excluded:`, and leaves the section out when there are none.
 - "Same content" means the same bytes. A change of the layer's `chunk_config` or of the embedding model is not detected: pass `replace_all=True` to rebuild the whole layer.
 - Sources are stored by their path relative to the folder, for example `guides/readme.md`.
 
@@ -175,7 +179,9 @@ chunk_config: {chunk_size: 1200, chunk_overlap: 150}
 routing_patterns:            # questions matching any of these search this layer first
   - '\brunbooks?\b'
   - '\b(failover|incident|on-?call)\b'
-answer_mode: grounded        # or extractive; grounded when left out
+structure_patterns:          # extra section starts, matched at the start of a line
+  - '^(?P<label>RB-\d{3})\b'
+answer_mode: grounded        # or extractive; grounded for a new layer when left out
 sources:
   - name: runbooks
     path: runbooks            # relative to the preset file
@@ -192,7 +198,7 @@ uv run python scripts/apply_preset.py presets/runbooks.yaml --docs-root /srv/doc
 
 The `strata_apply_preset` tool does the same from a client. Folders that are missing are skipped and reported with their `download` link.
 
-To change a layer, edit its preset and apply it again; there is no need to delete the layer first. The layer takes the preset's `display_name`, `description`, `metadata_schema`, `chunk_config`, `routing_patterns` and `answer_mode`, the result lists the settings that changed (`layer_changes`), and the chunks are rebuilt from the sources. A layer with the same name that was not made by this preset (made with `stratakb add`, `strata_create_knowledge_layer` or another preset) is refused and left unchanged: rename the preset's `name`, or delete that layer. A layer created before origins were recorded is taken over by the preset. `strata_apply_preset` with `dry_run=true` also lists the settings that would change (`layer_check`: `would_create`, `would_update`, `would_claim` for a layer with no recorded origin that already matches the preset, `unchanged`, `refused`, or `unknown` when the database does not answer within 5 seconds); the script's `--dry-run` only parses the files and needs no database.
+To change a layer, edit its preset and apply it again; there is no need to delete the layer first. The layer takes the preset's `display_name`, `description`, `metadata_schema`, `chunk_config`, `routing_patterns`, `structure_patterns` and `answer_mode`, the result lists the settings that changed (`layer_changes`), and the chunks are rebuilt from the sources. A layer with the same name that was not made by this preset (made with `stratakb add`, `strata_create_knowledge_layer` or another preset) is refused and left unchanged: rename the preset's `name`, or delete that layer. A layer created before origins were recorded is taken over by the preset. `strata_apply_preset` with `dry_run=true` also lists the settings that would change (`layer_check`: `would_create`, `would_update`, `would_claim` for a layer with no recorded origin that already matches the preset, `unchanged`, `refused`, or `unknown` when the database does not answer within 5 seconds); the script's `--dry-run` only parses the files and needs no database.
 
 ```mermaid
 flowchart TD
@@ -207,7 +213,9 @@ flowchart TD
     s -->|no| k["Skip, report the download link"]
 ```
 
-The **answer_mode** says how the layer's questions are to be answered: `grounded` (the default), where your client writes the answer from the cited passages, or `extractive`, for layers where paraphrase is not acceptable, answered with the document's own sentences. Any other value is refused. Applying a preset again sets the mode of an existing layer when the preset gives one (a preset without `answer_mode` leaves it alone), and `strata_list_knowledge_layers` shows it. The server records the mode but does not act on it yet.
+**structure_patterns** are for sections named by identifiers no generic rule can know, such as the SEPA rulebook attributes `AT-44`. These regular expressions are matched at the start of a line, past any indent and against its first 200 characters. Every line one matches starts a section one level below the innermost open heading or clause, labelled by the pattern's named group `label` or by the whole match. A pattern that does not compile, that matches an empty line, or that repeats a repeated part (such as `(\w+\s?)*`) is refused when the preset is loaded. The same patterns serve exact lookups: asking `strata_search` or `strata_ask` to "show AT-R051" finds that section in the layers searched. The SEPA preset ships one for rulebook attribute definitions, and the ISO 20022 preset one for message identifiers.
+
+The **answer_mode** says how the layer's questions are to be answered: `grounded` (the default), where your client writes the answer from the cited passages, or `extractive`, for layers where paraphrase is not acceptable, answered with the document's own sentences. Any other value is refused. Applying a preset again sets the mode of an existing layer when the preset gives one (a preset without `answer_mode` leaves it alone), and `strata_list_knowledge_layers` shows it. `strata_create_knowledge_layer` takes the same `answer_mode`. When a passage an answer returns comes from an extractive layer, `strata_ask` answers with the document's own sentences and a receipt; see [Extractive answers](Asking-and-Searching#extractive-answers). The SEPA and ISO 20022 example presets set `answer_mode: grounded`, so applying them again resets a layer that was set to extractive some other way. Change the value in the preset to keep it.
 
 ## Writing a good description
 
@@ -215,7 +223,7 @@ The description is used twice: it tells people what the layer holds, and it tell
 
 ## Routing patterns
 
-Routing patterns are Python regular expressions, matched without regard to case. Write them for the words that only appear in questions about that layer, such as identifiers, product names and acronyms. Patterns that match common words send every question to the layer. You can check routing by asking a question without `layers` and looking at which layers the response lists. A layer made with `stratakb add` has no routing patterns; use a preset when you want them.
+Routing patterns are Python regular expressions, matched without regard to case. Write them for the words that only appear in questions about that layer, such as identifiers, product names and acronyms. Patterns that match common words send every question to the layer. You can check routing by asking a question without `layers` and looking at which layers the response lists. A layer made with `stratakb add` has no routing patterns; use a preset when you want them. Only a question's first 2,000 characters are read. A pattern that does not compile or that repeats a repeated part (such as `(\w+\s?)*`) is refused when the layer is created or updated or the preset is loaded, and skipped with a warning if a layer already holds one.
 
 ```mermaid
 flowchart LR
@@ -252,3 +260,9 @@ In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` in front of the `sparse-checkou
 ## Changing the embedding model
 
 Update `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` (and `EMBEDDING_BASE_URL` for a model server), then re-embed every layer at once with `vector_store.re_embed_all_layers()`. Re-embedding uses the stored chunk text, so the source files don't need to be parsed again. It resizes the shared `vector(...)` column once when the dimensions change; if anything fails, every layer and the column stay as they were. It works in two phases: first it embeds the chunks a batch at a time while searches and ingests carry on, and then, still without a lock, the chunks added meanwhile (up to three extra passes). Then one transaction locks the table, resizes the column if needed and writes the new vectors. Ingests wait for that transaction, and searches too when the column is resized; on a large knowledge base, plan a resize for a quiet moment. Each statement of that transaction may take up to 10 minutes (`locked_timeout=600`, in seconds); pass a larger value for a very large knowledge base. `re_embed_layer()` stops with an error if another process resized the column while it ran. Re-embed even when the dimensions match: vectors from two models cannot be compared. `vector_store.re_embed_layer()` re-embeds one layer at the column's current size only, because every layer shares the column. `strata_admin_health` reports a column of another size under `embedding`.
+
+## Moving a layer
+
+`scripts/backup_restore.py` backs up the whole database, or exports and imports a single layer. A layer export holds its configuration, file tracking, stored document text and chunks, so adding the same folder again after an import finds its files unchanged. Receipts are only in a full backup. An export keeps the folder's absolute path. When the folder sits elsewhere on the target machine, run `import-layer` there with `--root <folder>`. An import stops, changing nothing, when another layer holds the folder it would use (it names that layer; `--root` with a free folder gets past this), and when the file has a newer export format than the script reads.
+
+**Import only files you made or trust.** `restore` and `import-layer` feed the file to `psql` with the database owner's rights, so a crafted file can do anything in the database.

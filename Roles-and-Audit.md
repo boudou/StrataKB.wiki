@@ -2,7 +2,7 @@
 
 ## Roles
 
-Every tool requires a role. Each role can do everything the roles below it can.
+Every tool requires a role. Each role can do everything the roles below it can. The prompt `answer_from_documents` needs no role: it reads no data, and the tools it names make their usual role checks.
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ Each `stratakb add` run writes one entry with the tool name `cli:add`, the folde
 
 `strata_feedback` and `strata_reset_learning` each write one entry. A feedback entry holds the interaction id and the rating, not the suggested query or layer; a reset entry names the layer, or says it reset everything. A feedback entry names only the extra signals that were stored, and a reset that failed in the database writes no entry (the reset runs as one transaction, so nothing was cleared).
 
-Opening a receipt (`strata_get_receipt`, the `strata://receipts/{receipt_id}` resource, or `stratakb receipt <id>` with the tool name `cli:receipt`) writes a `receipt_open` entry with the receipt id and counts only; a refused open is audited too, and an id that is not `rcpt_` plus 22 URL-safe characters is refused before any lookup and audited as `malformed`, with the id cut to 32 characters. Issuing one, when `strata_verify` passes a draft, writes `receipt_issue` the same way, and every `strata_verify` call writes a `verify` entry with counts and the receipt id, never the draft. Receipts are kept for `RECEIPT_RETENTION_DAYS` (90 by default, `0` keeps them); a cleanup that deleted something writes `receipt_prune` as user `system`. A receipt can be opened by whoever it was issued to, by an admin, or by anyone who may read every layer it cites (today every viewer). Receipts are not readable through the read-only SQL role.
+Opening a receipt (`strata_get_receipt`, the `strata://receipts/{receipt_id}` resource, or `stratakb receipt <id>` with the tool name `cli:receipt`) writes a `receipt_open` entry with the receipt id and counts only; a refused open is audited too, and an id that is not `rcpt_` plus 22 URL-safe characters is refused before any lookup and audited as `malformed`, with the id cut to 32 characters. Issuing one, when `strata_verify` passes a draft or `strata_ask` gives an extractive answer, writes `receipt_issue` the same way, and every `strata_verify` call writes a `verify` entry with counts and the receipt id, never the draft. Receipts are kept for `RECEIPT_RETENTION_DAYS` (90 by default, `0` keeps them); a cleanup that deleted something writes `receipt_prune` as user `system`. A receipt can be opened by whoever it was issued to, by an admin, or by anyone who may read every layer it cites (today every viewer). Receipts are not readable through the read-only SQL role.
 
 Each `strata_apply_preset` run writes one entry with the layer, whether it was created, updated or already up to date, the names of the settings that changed (never their values) and the number of documents and chunks ingested. A refused run writes none.
 

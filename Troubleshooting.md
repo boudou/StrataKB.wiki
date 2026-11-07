@@ -1,13 +1,13 @@
 # Troubleshooting
 
-Start with `strata_admin_health`. It checks the database connection, pgvector and the schemas in one call, and reports the embedding checks (`embedding`), the SQL tools (`sql_tools`), the local-only switch and the outbound providers. From a terminal, `uv run stratakb add <folder>` says the same through its message and [exit code](Layers-and-Presets#exit-codes).
+Start with `strata_admin_health`. It checks the database connection, pgvector and the schemas in one call, and reports the embedding checks (`embedding`), the SQL tools (`sql_tools`), the local-only switch and the outbound providers. From a terminal, `uv run stratakb add <folder>` reports config, local-only, database and schema problems through its message and [exit code](Layers-and-Presets#exit-codes).
 
 ```mermaid
 flowchart TD
     s{"Does the server start?"} -->|no| st["Server failed to start"]
     s -->|yes| h{"strata_admin_health OK?"}
     h -->|"database unreachable"| cr["Connection refused"]
-    h -->|"schema missing"| sm["A schema is missing"]
+    h -->|"overall ok, but database.schemas lacks one"| sm["A schema is missing"]
     h -->|"embedding degraded"| em["Embedding check failed"]
     h -->|yes| r{"What is wrong with results?"}
     r -->|"nothing from a PDF"| pdf["PDF returns nothing"]
@@ -29,6 +29,8 @@ Settings are no longer read from `./.env`. When the server finds a `./.env` it d
 
 When `STRATAKB_CONFIG` names a file that does not exist, the server logs `config_file_not_found` and carries on without it; `stratakb add` refuses with `config_not_found` (exit code 2). Fix the path or unset `STRATAKB_CONFIG`.
 
+A config file edited while the server runs changes nothing for `strata_admin_health`, `strata_search`, `strata_ask`, query rewriting or the query embedding until you restart the server. `strata_ingest_documents`, `strata_apply_preset` and the role check read the files on each call.
+
 ## Connection refused on port 5433
 
 - Start the database: `uv run stratakb db up`. It starts a stopped container and keeps its data. With the development `docker-compose.yml`, check `docker compose ps` instead.
@@ -38,7 +40,7 @@ When `STRATAKB_CONFIG` names a file that does not exist, the server logs `config
 
 ## A schema is missing
 
-The server brings the schema up to date by itself: at startup, and before `stratakb add` writes anything, it applies every numbered migration the database is missing and records it in `strata_core.schema_migrations`. If a schema is missing, restart the server once the database is up, or run `stratakb add`.
+The server brings the schema up to date by itself: at startup, and before `stratakb add` writes anything, it applies every numbered migration the database is missing and records it in `strata_core.schema_migrations`. If a schema is missing, restart the server once the database is up, or run `stratakb add`. `strata_admin_health` does not flag this: `overall` stays ok, so compare `database.schemas` with `strata_core`, `strata_vectors` and `strata_learning`.
 
 If the database user may not change the schema, the server logs `db_migration_failed` and `stratakb add` exits with code `3` (`schema`). The message names the SQL file to apply as the database owner with `psql -f`, or the privilege the user is missing. A schema update that waits more than 30 seconds for a lock (another StrataKB process updating the schema, or a long session on a table it changes) stops and names the lock; run it again once the other process is done.
 
@@ -59,6 +61,10 @@ A layer ingested by a version before file tracking is rebuilt on its next ingest
 
 Restart StrataKB after the fix to check again. `unchecked` means the check could not run (for example, the server was not up yet) and does not degrade health.
 
+## Extractive mode needs the reranker model
+
+Extractive answers score sentences with the reranking model, even with `RERANKING_ENABLED=false`. When it cannot load, `strata_ask` reports this error. On a machine that may download, run `uv run hf download cross-encoder/ms-marco-MiniLM-L-6-v2`, or set `RERANKING_MODEL` to a folder that holds the model.
+
 ## A PDF ingested but returns nothing
 
 The PDF is probably scanned, so it has little or no text layer. A PDF with some text is stored and reported as flagged (`files_flagged`, reason `probably_scanned`); one with no text at all is skipped (`no_text`). Run it through an OCR tool such as `ocrmypdf` and ingest the result.
@@ -68,7 +74,7 @@ The PDF is probably scanned, so it has little or no text layer. A PDF with some 
 In Git Bash on Windows, Git Bash rewrites the `/peps/...` paths of the `sparse-checkout` command. Put `MSYS_NO_PATHCONV=1` in front of it:
 
 ```bash
-MSYS_NO_PATHCONV=1 git -C examples/peps/source sparse-checkout set --no-cone /peps/pep-0008.rst /peps/pep-0020.rst
+MSYS_NO_PATHCONV=1 git -C examples/peps/source sparse-checkout set --no-cone /peps/pep-0008.rst /peps/pep-0020.rst /peps/pep-0257.rst /peps/pep-0484.rst /peps/pep-0572.rst /peps/pep-0634.rst /peps/pep-0695.rst /peps/pep-0723.rst
 ```
 
 ## Every question goes to the same layer

@@ -27,7 +27,7 @@ uv sync
 
 This also installs the `stratakb` command. `uv run stratakb add <folder>` adds a folder; `uv run stratakb receipt <id>` opens a receipt (`--json` for the tool's form); `uv run stratakb` (or `stratakb serve`, or `python -m stratakb`) starts the MCP server.
 
-The server answers its client at once and loads the embedding model in the background; a search sent before the model is ready waits for it. The first start downloads the embedding model (about 420 MB) and the first `strata_ask` downloads the reranker (about 90 MB), both into your Hugging Face cache. After that, both load from the cache, and StrataKB works offline unless you turn on a provider listed in [Where your data goes](#where-your-data-goes). A model setting that names a folder (`EMBEDDING_MODEL=C:\models\mpnet`, `RERANKING_MODEL=/opt/models/reranker`) loads from that folder only: a folder that is missing or holds no model fails with a message naming the setting and the folder, and nothing is downloaded. With `HF_HUB_OFFLINE` or `TRANSFORMERS_OFFLINE` set, a model missing from the Hugging Face cache fails with a message naming that variable.
+The server answers its client at once and, with the default local backend, loads the embedding model in the background; a search sent before the model is ready waits for it. The first start downloads the embedding model (about 420 MB) and the first `strata_ask` downloads the reranker (about 90 MB), both into your Hugging Face cache. After that, both load from the cache, and StrataKB works offline unless you turn on a provider listed in [Where your data goes](#where-your-data-goes). A model setting that names a folder (`EMBEDDING_MODEL=C:\models\mpnet`, `RERANKING_MODEL=/opt/models/reranker`) loads from that folder only: a folder that is missing or holds no model fails with a message naming the setting and the folder, and nothing is downloaded. With `HF_HUB_OFFLINE` or `TRANSFORMERS_OFFLINE` set, a model missing from the Hugging Face cache fails with a message naming that variable.
 
 ## 3. Start the database
 
@@ -37,7 +37,7 @@ uv run stratakb db up
 
 This starts PostgreSQL 16 with pgvector in the Docker container `stratakb-db`, on `127.0.0.1:5433`, so it doesn't collide with a PostgreSQL already running on 5432. The data lives in the Docker volume `stratakb-data`. The command waits until the database accepts connections and builds the schema before it returns.
 
-- Run it again any time: a running database is left alone, and a stopped one is started with its data.
+- Run it again any time: a running database keeps running and gets any missing schema updates, and a stopped one is started with its data.
 - `uv run stratakb db down` stops the container and keeps the volume.
 - `--port` picks another host port when the container is first created.
 - If it prints a `DATABASE_URL=` line, your settings point at another database: put that line where it says.
@@ -91,6 +91,8 @@ flowchart LR
 
 Copy `.env.example` to the user config file to start. **`./.env` is not read** unless you set `STRATAKB_CONFIG=.env`; when the server finds one it does not read, it logs a warning (`dotenv_not_read`). Keys the server does not know, such as `DB_PASSWORD`, are ignored, so one file can serve both the server and Docker (see [Passwords](#passwords)). The [README](https://github.com/boudou/StrataKB#configuration) has the full table of settings.
 
+The server keeps the settings it started with for `strata_admin_health`, `strata_search`, `strata_ask`, query rewriting, the query embedding and the raw-query audit setting: a config file edited while the server runs changes nothing for them until you restart it. `strata_ingest_documents`, `strata_apply_preset` and the role check read the config files on each call.
+
 ### Passwords
 
 `docker compose` still reads `./.env` itself, for its own variables: `DB_PASSWORD`, `READONLY_DB_PASSWORD` and `DB_PORT`. Unless the server only runs on your own machine, change the passwords before the first `docker compose up -d`:
@@ -112,14 +114,14 @@ By default nothing leaves this machine except what you choose to send: your docu
 | Anthropic query rewriting | Questions and layer descriptions | `ANTHROPIC_API_KEY` | Yes |
 | Rewrite endpoint on another host | Questions and layer descriptions | `QUERY_REWRITE_PROVIDER=openai_compatible` with `QUERY_REWRITE_BASE_URL` and `QUERY_REWRITE_MODEL` set | Yes |
 | OpenAI embeddings | Documents and questions | `EMBEDDING_BACKEND=openai` without `EMBEDDING_BASE_URL` | Yes |
-| Embedding server on another host | Documents and questions | `EMBEDDING_BASE_URL` | Yes |
+| Embedding server on another host | Documents and questions | `EMBEDDING_BACKEND=openai` with `EMBEDDING_BASE_URL` | Yes |
 | Hugging Face downloads | Nothing about your documents; model files come in | The first start, the first `stratakb add` and the first `strata_ask` | Yes |
 
 A rewrite endpoint or embedding server on this machine (`127.0.0.1`, `::1` or `localhost`) is allowed with the switch on.
 
-With `STRATA_LOCAL_ONLY=true` the server refuses to start while any blocked path is configured, and the error names each setting that caused it. The embedding calls and query rewriting check the switch again on every call. Models load from local files only; a model that is not installed fails with a message that says how to install it. The switch does not cover the database: `DATABASE_URL` may point at a team server on purpose. `stratakb add` checks the embedding path before it starts: with a blocked one configured it refuses with exit `2` (`reason` `local_only` in `--json`), names the setting and writes nothing. Requests to `EMBEDDING_BASE_URL` and `QUERY_REWRITE_BASE_URL` never carry `OPENAI_API_KEY`, `OPENAI_ORG_ID` or `OPENAI_PROJECT_ID`.
+With `STRATA_LOCAL_ONLY=true` the server refuses to start while any blocked path is configured, and the error names each setting that caused it. `strata_search`, `strata_ask` and query rewriting use the settings the server started with. `strata_ingest_documents` and `strata_apply_preset` read the config files on each call and check the switch there, so a key added later is refused. Models load from local files only; a model that is not installed fails with a message that says how to install it. The switch does not cover the database: `DATABASE_URL` may point at a team server on purpose. `stratakb add` checks the embedding path before it starts: with a blocked one configured it refuses with exit `2` (`reason` `local_only` in `--json`), names the setting and writes nothing. The OpenAI and Anthropic SDKs also read `OPENAI_BASE_URL` and `ANTHROPIC_BASE_URL`; StrataKB treats them as the destination of those paths, and `STRATA_LOCAL_ONLY` checks them too. Requests to `EMBEDDING_BASE_URL` and `QUERY_REWRITE_BASE_URL` never carry `OPENAI_API_KEY`, `OPENAI_ADMIN_KEY`, `OPENAI_ORG_ID` or `OPENAI_PROJECT_ID`.
 
-`strata_admin_health` always lists the switch (`local_only`) and the active outbound providers (`outbound`: provider, purpose, what it sends, destination host and the setting that turns it on). It never shows keys, credentials, paths or ports.
+`strata_admin_health` always lists the switch (`local_only`) and the active outbound providers (`outbound`: provider, purpose, what it sends, destination host and the setting that turns it on). The outbound list never shows keys, credentials, paths or ports.
 
 StrataKB cannot control what your MCP client's language model does with the retrieved text. If the client uses a cloud model, the retrieved text goes to that provider.
 
