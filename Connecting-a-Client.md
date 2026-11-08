@@ -55,11 +55,11 @@ Ask your client to call `strata_admin_health`. It reports whether the database i
 
 ## How the client is told to answer
 
-The server's instructions tell the client to answer only from the passages `strata_ask` returns, cite every claim by passage id and copy numbers, dates and clause numbers verbatim. In grounded mode it calls `strata_verify` before showing the answer. In extractive mode it shows the answer verbatim with its citations. It always shows the receipt id when there is one. The MCP prompt `answer_from_documents` (arguments: `question`, and optional `layers`, comma-separated) gives the same rules for one question. See [Answers you can prove](Asking-and-Searching#answers-you-can-prove).
+The server's instructions tell the client to answer only from the passages `strata_ask` returns, cite every claim by passage id in the sentence that makes it and copy numbers, dates and clause numbers verbatim. In grounded mode it calls `strata_verify` before showing the answer, and on `nothing_checked` quotes the supporting passage and verifies again or says the answer is unverified. In extractive mode it shows the answer verbatim with its citations. It always shows the receipt id when there is one. It gives each citation's date, `replaced_by` and `archived` labels, and any `note` about a cut or left-out clause or a missing name, beside the answer, not in the draft it verifies. The MCP prompt `answer_from_documents` (arguments: `question`, and optional `layers`, comma-separated) gives the same rules for one question. See [Answers you can prove](Asking-and-Searching#answers-you-can-prove).
 
 ## Settings
 
-Settings come from, each overriding the one before: the defaults, your user-level `config.env`, the file named by `STRATAKB_CONFIG`, then environment variables, which include the `env` block above. **`./.env` is not read** unless `STRATAKB_CONFIG` names it. [Installation](Installation#settings) has the file locations, and the [README](https://github.com/boudou/StrataKB#configuration) has the full table. The ones you are most likely to change:
+Settings come from, each overriding the one before: the defaults, your user-level `config.env`, the file named by `STRATAKB_CONFIG`, then environment variables, which include the `env` block above. **`./.env` is not read** unless `STRATAKB_CONFIG` names it. [Configuration](Configuration) has the file locations and the full table. The ones you are most likely to change:
 
 | Variable | Why you would change it |
 | --- | --- |

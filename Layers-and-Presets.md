@@ -91,7 +91,7 @@ Files whose names look like secrets are skipped without being opened, on every r
 | --- | --- |
 | PDF | Pages and the file's outline (bookmarks), then headings and numbered clauses, then size |
 | DOCX | Paragraphs and tables (as text rows) in document order, grouped into about 3,000 characters, cut at heading styles, headings and numbered clauses, then size |
-| Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections, cut further at deeper headings and numbered clauses (see [Structure and clauses](#structure-and-clauses)); a `#` line inside a fenced code block is not a heading, headings may be indented up to three spaces or underlined with `===` / `---`, and front matter (a leading `---` block of `key: value` lines) is left out. An HTML page's first `<title>` outside an inline `<svg>` names the section path without being repeated in the text; an SVG's `<title>` stays in the text |
+| Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`) | H1 to H3 sections, cut further at deeper headings and numbered clauses (see [Structure and clauses](#structure-and-clauses)); a `#` line inside a fenced code block is not a heading, headings may be indented up to three spaces or underlined with `===` / `---`, and front matter (a leading `---` block of `key: value` lines) is left out of the text; its `updated`, `date` and `supersedes` keys are read (see [Document dates](#document-dates)). An HTML page's first `<title>` outside an inline `<svg>` names the section path without being repeated in the text; an SVG's `<title>` stays in the text |
 | Plain text: `.txt`, `.rst`, `.adoc` | Headings and numbered clauses, then size |
 | CSV | One chunk per row (the first 10,000 rows; a longer file is flagged `truncated`), each value labelled with its column header; a column with no header name, or a row's extra values, is labelled by position (`Column 4`); a repeated header name gets a suffix (`Name (2)`) |
 | JSON | One readable text per file, then size |
@@ -126,10 +126,33 @@ flowchart LR
 ```
 
 - Empty files and files with no text are skipped (`no_text`), not reported as failures.
-- A PDF that looks scanned (fewer than half its pages have text, or under 200 characters per page on average) is stored for the text it has and **flagged** with `probably_scanned`. Run it through an OCR tool such as `ocrmypdf` and ingest the result. Built-in OCR is on the [roadmap](https://github.com/boudou/StrataKB#roadmap).
+- A PDF that looks scanned is stored for the text it has and **flagged** with `probably_scanned`. Run it through an OCR tool such as `ocrmypdf` and ingest the result. Built-in OCR is on the [roadmap](https://github.com/boudou/StrataKB#roadmap). A page counts as scanned when it holds an image and under 200 characters of text, and a file is flagged when more than half its pages count (exactly half is not). A page whose images cannot be read counts as holding one. A PDF with no text at all is skipped as `no_text`, and the scanned flag wins over `truncated`.
 - A CSV file over 10,000 rows is stored for its first 10,000 rows and **flagged** with `truncated`; the result's `count` says how many rows were left out, as does the server log (`csv_truncated`). Split the file to make every row searchable.
 - An OpenAPI file lists the first 15 properties of each schema and says how many more there are. When a schema is cut this way, the file is **flagged** with `truncated`, and `count` holds the properties left out over the whole file, because those properties are not searchable.
 - A PDF whose outline has more than 10,000 entries or goes deeper than nine levels is stored with its full text and **flagged** with `truncated`.
+
+### Document dates
+
+Each stored document version records a date, which every citation shows. In every format but PDF and Word, a top-level `updated` key in the front matter wins, then a `date` key, as `YYYY-MM-DD`, optionally followed by a time. Otherwise, and for PDF and Word files, the date is the file's modification time as a UTC date, which a checkout or a copy can change. A value that is not a real date is ignored. An unchanged file stored before dates were recorded gets its date on the next ingest, without being embedded again.
+
+### What a document says it replaces
+
+A document says it replaces another with a `supersedes` key in its front matter, naming one file relative to its own folder, like a Markdown link:
+
+```yaml
+---
+supersedes: failover-2024.md
+---
+```
+
+Citations of the named file then carry `replaced_by`, the path of the file that says so (see [Dates and labels](Asking-and-Searching#dates-and-labels)). The rules:
+
+- PDF and Word files cannot declare it, but can be named by it. One key names one file. The named file need not exist yet.
+- The path is matched exactly, letter case too, within the same layer and source root, so it does not reach across a preset's source groups. A chain names only the next file.
+- When several files name the same one, the citation gives the first by path.
+- A value that cannot name a file in the folder (one that leaves the source root, an absolute path, a drive, a URL, a list, the file itself, an empty or over-long value) is ignored and never fails an ingest.
+- It is only a declaration: anyone who can add a file to the folder can label another file.
+- A file that held the key before it was recorded takes effect when the file changes or the layer is rebuilt.
 
 ## From your MCP client
 
@@ -182,6 +205,7 @@ routing_patterns:            # questions matching any of these search this layer
 structure_patterns:          # extra section starts, matched at the start of a line
   - '^(?P<label>RB-\d{3})\b'
 answer_mode: grounded        # or extractive; grounded for a new layer when left out
+archived_patterns: ['archive/', '*-2024.md', '!keep.md']   # quoted: YAML reads a leading * or ! itself
 sources:
   - name: runbooks
     path: runbooks            # relative to the preset file
@@ -198,7 +222,7 @@ uv run python scripts/apply_preset.py presets/runbooks.yaml --docs-root /srv/doc
 
 The `strata_apply_preset` tool does the same from a client. Folders that are missing are skipped and reported with their `download` link.
 
-To change a layer, edit its preset and apply it again; there is no need to delete the layer first. The layer takes the preset's `display_name`, `description`, `metadata_schema`, `chunk_config`, `routing_patterns`, `structure_patterns` and `answer_mode`, the result lists the settings that changed (`layer_changes`), and the chunks are rebuilt from the sources. A layer with the same name that was not made by this preset (made with `stratakb add`, `strata_create_knowledge_layer` or another preset) is refused and left unchanged: rename the preset's `name`, or delete that layer. A layer created before origins were recorded is taken over by the preset. `strata_apply_preset` with `dry_run=true` also lists the settings that would change (`layer_check`: `would_create`, `would_update`, `would_claim` for a layer with no recorded origin that already matches the preset, `unchanged`, `refused`, or `unknown` when the database does not answer within 5 seconds); the script's `--dry-run` only parses the files and needs no database.
+To change a layer, edit its preset and apply it again; there is no need to delete the layer first. The layer takes the preset's `display_name`, `description`, `metadata_schema`, `chunk_config`, `routing_patterns`, `structure_patterns`, `answer_mode` and `archived_patterns` (the last two only when the preset gives them), the result lists the settings that changed (`layer_changes`), and the chunks are rebuilt from the sources. A layer with the same name that was not made by this preset (made with `stratakb add`, `strata_create_knowledge_layer` or another preset) is refused and left unchanged: rename the preset's `name`, or delete that layer. A layer created before origins were recorded is taken over by the preset. `strata_apply_preset` with `dry_run=true` also lists the settings that would change (`layer_check`: `would_create`, `would_update`, `would_claim` for a layer with no recorded origin that already matches the preset, `unchanged`, `refused`, or `unknown` when the database does not answer within 5 seconds); the script's `--dry-run` only parses the files and needs no database.
 
 ```mermaid
 flowchart TD
@@ -213,7 +237,7 @@ flowchart TD
     s -->|no| k["Skip, report the download link"]
 ```
 
-**structure_patterns** are for sections named by identifiers no generic rule can know, such as the SEPA rulebook attributes `AT-44`. These regular expressions are matched at the start of a line, past any indent and against its first 200 characters. Every line one matches starts a section one level below the innermost open heading or clause, labelled by the pattern's named group `label` or by the whole match. A pattern that does not compile, that matches an empty line, or that repeats a repeated part (such as `(\w+\s?)*`) is refused when the preset is loaded. The same patterns serve exact lookups: asking `strata_search` or `strata_ask` to "show AT-R051" finds that section in the layers searched. The SEPA preset ships one for rulebook attribute definitions, and the ISO 20022 preset one for message identifiers.
+**structure_patterns** are for sections named by identifiers no generic rule can know, such as the SEPA rulebook attributes `AT-44`. These regular expressions are matched at the start of a line, past any indent and against its first 200 characters. Every line one matches starts a section one level below the innermost open heading or clause, labelled by the pattern's named group `label` or by the whole match. A pattern that does not compile, that matches an empty line, or that repeats a repeated part (such as `(\w+\s?)*`) is refused when the preset is loaded. The check is strict and also refuses some harmless patterns, such as `(x+y)*z`. A layer that already holds an unsafe pattern, from an older version or a restore, skips it at search and at ingest and logs `unsafe_structure_pattern`; the form a question runs, the `label` group alone, is checked too. The same patterns serve exact lookups: asking `strata_search` or `strata_ask` to "show AT-R051" finds that section in the layers searched. The SEPA preset ships one for rulebook attribute definitions, and the ISO 20022 preset one for message identifiers.
 
 The **answer_mode** says how the layer's questions are to be answered: `grounded` (the default), where your client writes the answer from the cited passages, or `extractive`, for layers where paraphrase is not acceptable, answered with the document's own sentences. Any other value is refused. Applying a preset again sets the mode of an existing layer when the preset gives one (a preset without `answer_mode` leaves it alone), and `strata_list_knowledge_layers` shows it. `strata_create_knowledge_layer` takes the same `answer_mode`. When a passage an answer returns comes from an extractive layer, `strata_ask` answers with the document's own sentences and a receipt; see [Extractive answers](Asking-and-Searching#extractive-answers). The SEPA and ISO 20022 example presets set `answer_mode: grounded`, so applying them again resets a layer that was set to extractive some other way. Change the value in the preset to keep it.
 
@@ -224,6 +248,17 @@ The description is used twice: it tells people what the layer holds, and it tell
 ## Routing patterns
 
 Routing patterns are Python regular expressions, matched without regard to case. Write them for the words that only appear in questions about that layer, such as identifiers, product names and acronyms. Patterns that match common words send every question to the layer. You can check routing by asking a question without `layers` and looking at which layers the response lists. A layer made with `stratakb add` has no routing patterns; use a preset when you want them. Only a question's first 2,000 characters are read. A pattern that does not compile or that repeats a repeated part (such as `(\w+\s?)*`) is refused when the layer is created or updated or the preset is loaded, and skipped with a warning if a layer already holds one.
+
+## Archived files
+
+A layer can hold a list of path patterns saying which of its files are archived. Citations of those files then carry `"archived": true` (see [Dates and labels](Asking-and-Searching#dates-and-labels)). The label is worked out on every ask, so changing the patterns needs no new ingest, and it changes no ranking.
+
+- Set them with `strata_set_archived_patterns` (admin) or the preset key `archived_patterns`. A preset without the key leaves the layer's patterns alone, and `[]` clears them; so does an empty list passed to the tool.
+- Patterns are written as in `.gitignore`, not as regular expressions: `archive/` for a folder, `*-2024.md`, `!keep.md` to take a file back. The last match wins, so the order counts.
+- Each pattern is matched against the file's path relative to the folder ingested, letter case included. In a preset with several source groups, `rulebooks/archive/` matches nothing: write `archive/`.
+- A pattern is refused when it cannot compile, when it matches nothing (a comment, `/`, an open `[`), when it holds a line break or a NUL, or when it has more than three wildcards (`**` as a path segment counts as one, any other star one each).
+- Viewers and operators see the label, but not the patterns: layer listings show them to admins only.
+- This is not the layer's `archived` status, which covers the whole layer.
 
 ```mermaid
 flowchart LR
@@ -263,6 +298,6 @@ Update `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` (and `E
 
 ## Moving a layer
 
-`scripts/backup_restore.py` backs up the whole database, or exports and imports a single layer. A layer export holds its configuration, file tracking, stored document text and chunks, so adding the same folder again after an import finds its files unchanged. Receipts are only in a full backup. An export keeps the folder's absolute path. When the folder sits elsewhere on the target machine, run `import-layer` there with `--root <folder>`. An import stops, changing nothing, when another layer holds the folder it would use (it names that layer; `--root` with a free folder gets past this), and when the file has a newer export format than the script reads.
+`scripts/backup_restore.py` backs up the whole database, or exports and imports a single layer. A layer export holds its configuration, file tracking, stored document text and chunks, so adding the same folder again after an import finds its files unchanged. Receipts are only in a full backup. An export keeps the folder's absolute path. When the folder sits elsewhere on the target machine, run `import-layer` there with `--root <folder>`. An import stops, changing nothing, when another layer holds the folder it would use (it names that layer; `--root` with a free folder gets past this), and when the file has a newer export format than the script reads. Before running anything, `import-layer` drops routing and structure patterns the server would refuse, and names each one ahead of the confirmation. The current export format is 5. Older formats still import: a file without dates gets them when the folder is added again, one without `supersedes` values gets them when a file changes or the layer is rebuilt, and one without archived patterns leaves the layer with none.
 
 **Import only files you made or trust.** `restore` and `import-layer` feed the file to `psql` with the database owner's rights, so a crafted file can do anything in the database.

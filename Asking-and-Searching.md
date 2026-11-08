@@ -81,21 +81,24 @@ flowchart TD
     M -->|grounded| W["Client writes the answer<br/>from the passages, cites [S1]"] --> V[strata_verify]
     V -->|flagged| W
     V -->|verified| R[Receipt]
+    V -->|nothing_checked| U["Quote a passage and verify again,<br/>or say: unverified"]
     M -->|extractive| X["Server returns the document's<br/>own sentences, shown as they are"] --> R
 ```
 
 **The answer contract** is what the server tells the client's model to do, in the instructions it sends when a client connects:
 
 - Answer only from the passages `strata_ask` returns, never from its own knowledge.
-- Cite every claim by passage id, and copy numbers, dates, amounts, codes and clause numbers verbatim.
-- In grounded mode, call `strata_verify` before showing the answer, and fix or drop what it flags. A flag of kind `passage` (a span too wide to check, for example) cannot be fixed by rewriting, so the client says the answer is unverified.
+- Cite every claim by passage id in the sentence that makes it, since a sentence's facts are checked against only the passages it cites, and copy numbers, dates, amounts, codes and clause numbers verbatim.
+- In grounded mode, call `strata_verify` before showing the answer, and fix or drop what it flags. A `passage` flag is about a ref, not the draft (say, a span changed since `strata_ask`): the client verifies again with the refs as returned, or says the answer is unverified. A `nothing_checked` result has no quote or fact to check and no receipt: the client quotes the supporting passage and verifies again, or says the answer is unverified.
 - In extractive mode, show `answer` verbatim, with each sentence's citation and any note or warning.
-- Show the receipt id when there is one. A `not_found`, a flagged draft and a grounded answer not yet verified have none.
+- Show the receipt id when there is one. A `not_found`, a flagged draft, a `nothing_checked` draft and a grounded answer not yet verified have none.
+- Give each citation's `date` (and its `date_source`), `replaced_by` and `archived` beside the answer, not in the draft it verifies: `strata_verify` checks only passage text. See [Dates and labels](#dates-and-labels).
+- When a grounded answer has a `note`, or a `strata_search` result has `cut`, tell the reader what is missing: a cut or left-out clause, or a name no passage holds. See [When part of the answer is missing](#when-part-of-the-answer-is-missing).
 - When the status is `not_found`, say "not in the documents" and give `next_step`, even if passages came back. When it is `partly_found`, answer what the passages support and say what they leave open. When it is `error`, report the error.
 
 Clients that show MCP prompts also offer the same steps as the prompt `answer_from_documents`, with a `question` and optional comma-separated `layers`. The prompt reads no data and needs no database; the tools it names make their usual role checks.
 
-**The limits.** The instructions are a request to the client, not something the server can enforce: a client can ignore them, skip the check or retype a quote. What you can rely on is the receipt, which holds what the server itself read from the documents and, for a checked answer, the draft it checked. `strata_verify` does not catch a paraphrase that changes the meaning without changing a fact; for layers where that is not acceptable, use `answer_mode: extractive`.
+**The limits.** The instructions are a request to the client, not something the server can enforce: a client can ignore them, skip the check or retype a quote. What you can rely on is the receipt, which holds what the server itself read from the documents and, for a checked answer, the draft it checked. `strata_verify` checks quotes, numbers, dates, amounts, codes and clause references; a draft with citations but none of these returns `nothing_checked`. It does not catch a paraphrase that changes the meaning without changing a fact; for layers where that is not acceptable, use `answer_mode: extractive`.
 
 ## What strata_ask returns
 
@@ -115,7 +118,9 @@ By default the answer is short: a status, the mode and either the passages, each
         "page": null,
         "lines": "30-31",
         "clause_path": "7 Termination > 7.2 Notice",
-        "layer": "contracts"
+        "layer": "contracts",
+        "date": "2026-03-04",
+        "date_source": "front_matter"
       }
     }
   ],
@@ -127,8 +132,33 @@ By default the answer is short: a status, the mode and either the passages, each
 - `mode` is `grounded`, where the client writes the answer from the passages and cites them by id, or `extractive`, where the server [answers with the document's own sentences](#extractive-answers).
 - Passages come best first and fill a budget of about 1,500 tokens (`ANSWER_TOKEN_BUDGET`), each passage's id, ref and citation counted with its text; the first always comes back, and at most 50 do.
 - A question that names a clause or section (`clause 7.2`, `Article 12`, `§ 4`, `Annex II`, or a bare `4.3.2` or `7(2)(b)`) is looked up exactly in the structure map of the layers searched: that section comes back first, verbatim, with its citation and `status` `found`. When the same number exists in several documents, each one comes back, cited by its file. A reference that matches no section (a bare `7.2` that is a version or an amount) changes nothing. `strata_search` puts the same sections first, marked `"match": "exact"`.
-- `text` is the document's own text, and `ref` names its span in the stored document. The citation gives the file's path relative to the ingested folder, the page (PDFs), the line range and the clause path: the heading or numbered clause the passage sits in (see [Layers and Presets](Layers-and-Presets#structure-and-clauses)).
+- `text` is the document's own text, and `ref` names its span in the stored document. The citation gives the file's path relative to the ingested folder, the page (PDFs), the line range, the clause path (the heading or numbered clause the passage sits in, see [Layers and Presets](Layers-and-Presets#structure-and-clauses)), the layer and the document's `date` and `date_source`. `replaced_by` and `archived` appear only when they apply.
 - `response_format: "detailed"` returns everything as well: `confidence`, the query variants, `retrieved_chunks` with their ids and scores, and `sources`; there `status` is `ok` and the found, partly found or not found is in `answer_status`.
+
+### Dates and labels
+
+- **`date`** is `YYYY-MM-DD`. With `date_source` `front_matter` it is the document's own `updated` key or, without one, its `date` key. With `file` it is the file's modification time as a UTC date, which can show a checkout or a copy rather than an edit. A date shows which document is newer, not that two documents conflict. Both are `null` when the document has no date, for a document stored before dates were recorded (until its folder is ingested again) and for a passage stored before document text was kept.
+- **`replaced_by`** names the file that says it replaces this one, with a `supersedes` key in its front matter (see [Layers and Presets](Layers-and-Presets#what-a-document-says-it-replaces)). It is only what a document declares: no label does not mean a passage is current. The label changes no ranking. A grounded passage's label is not counted against the token budget; an extractive answer counts it.
+- **`archived`**, always `true`, means the file's path matches its layer's archived patterns (see [Layers and Presets](Layers-and-Presets#archived-files)). It is worked out on every ask, so a change to the patterns needs no new ingest. It changes no ranking and does not say what replaces the file. A citation can have both labels.
+
+`strata_search` results have no citations, so they carry no date or labels.
+
+### When part of the answer is missing
+
+```mermaid
+flowchart TD
+    A["Passages to hand back"] --> C{"A named clause cut,<br/>or left out over the budget?"}
+    C -->|yes| P["found becomes partly_found,<br/>note names clause and file"]
+    C -->|no| N{"Names the question asks about<br/>in the passages?"}
+    P --> N
+    N -->|all there| K["status kept"]
+    N -->|some missing| P2["found becomes partly_found,<br/>note names them"]
+    N -->|"none, and no named clause returned"| NF["not_found, note names them,<br/>passages still returned"]
+```
+
+- **A cut clause.** A clause the question names that is over its share of `ANSWER_TOKEN_BUDGET` comes back from its start, cut at a word. A grounded answer is then `partly_found`, with a `note` naming the clause and the file; an extractive answer says so in its own `note`; a `strata_search` result has `"cut": true` and its `status` stays `ok`. A clause of 200 characters or less is never cut. The missing part can reverse what is there, so read the whole clause in the file.
+- **More clauses than fit.** The budget is shared in order: each named clause gets what is left, divided by the clauses still to fit, and keeps at least its first 200 characters. A clause that no longer fits is left out whole, and so is any clause after it. A `found` answer then becomes `partly_found`, and the `note` gives the count and each clause and file, in both modes; an extractive `not_found` stays `not_found` and keeps the note. At most 10 matches are read, in the order of the references and then by file path; past that the note gives the count of matching sections not read, with "at least" when the count stopped at the limit of 50 sections. The note is not counted against the budget.
+- **Names no passage holds.** `strata_ask` picks out the names a question asks about: dotted names (`asyncio.TaskPool`), `snake_case`, `CamelCase`, `__dunder__` names, bracketed keys (`config["timeout"]`), codes (`AC04`, `AT-44`, `pacs.008`) and numbered references (`PEP 8`, `RFC 2119`), up to 10. Ordinary words, clause references (`clause 2.2`, `7.2.1`) and account numbers are never names. A name matches without case or spacing, in the passage text or its file path, so `PEP 8` also matches `PEP8` and `pep-0008`. When some are missing, a `found` answer becomes `partly_found`; when none is there, the answer is `not_found`, unless the question also named a clause that came back. The `note` names the missing ones, and a grounded `not_found` with passages adds "The passages are related text, not the answer." In extractive mode the check also counts the chosen sentences and runs before a receipt is issued. `strata_search` does not check names.
 
 ### Extractive answers
 
@@ -157,7 +187,9 @@ flowchart LR
         "page": null,
         "lines": "30-31",
         "clause_path": "7 Termination > 7.2 Notice",
-        "layer": "contracts"
+        "layer": "contracts",
+        "date": "2026-03-04",
+        "date_source": "front_matter"
       },
       "text_origin": "text"
     }
@@ -192,16 +224,22 @@ After your client writes an answer from the passages, it can pass the draft and 
 ```mermaid
 flowchart LR
     D["Draft + refs"] --> T["Read each span<br/>from the store"]
-    T --> C{"Quotes and facts<br/>in the passages?"}
-    C -->|yes| V["verified + receipt"]
-    C -->|no| F["flags: the text,<br/>and the passages searched"]
+    T --> K{"Any citation?"}
+    K -->|no| F
+    K -->|yes| C{"Quotes and facts<br/>in the cited passages?"}
+    C -->|"no"| F["flagged: the text,<br/>and the passages searched"]
+    C -->|"yes, at least one checked"| V["verified + receipt"]
+    C -->|"nothing to check"| N["nothing_checked,<br/>no receipt"]
 ```
 
-- The passages' text is read from the stored documents, never taken from the request. A `ref` must lie inside its document and span at most twice the layer's `chunk_size`.
+- The passages' text is read from the stored documents, never taken from the request. A `ref` must lie inside its document and span at most twice the layer's `chunk_size`, except a span that starts where a stored section starts and ends inside it, such as an exact clause: that one may be as long as an exact clause can be under `ANSWER_TOKEN_BUDGET` (about 4 characters per token, never under 200 characters).
 - **Quotes:** every quoted span (`"…" [S2]`) must appear in the passage it cites, as whole words; `...` marks an omission, and each part around it needs at least two words.
-- **Facts:** every number, date, amount, percentage, code (`AC01`, `pacs.008`, an IBAN) and clause reference outside the quotes must appear in a passage, after normalising: `30 days` matches `thirty (30) days`, `EUR 1.000,00` matches `1000 EUR`, `2026-11-04` matches `4 November 2026`.
-- **Citations:** an `[S5]` when four passages were given is flagged.
-- The result is `verified` with a `receipt_id` (open it with `strata_get_receipt`, or from a terminal with `stratakb receipt <id>`, which marks each quote `>>> <<<` in its context; `--json` prints the tool's response), or `flagged` with up to 50 flags such as `"13 days" not found in S1–S4`. Drafts are capped at 50,000 characters.
+- **Facts:** every number, date, amount, percentage, code (`AC01`, `pacs.008`, an IBAN) and clause reference outside the quotes must appear in a passage the same sentence cites, after normalising: `30 days` matches `thirty (30) days`, `EUR 1.000,00` matches `1000 EUR`, `2026-11-04` matches `4 November 2026`. A sentence that cites several passages may use any of them; a sentence that cites none, in a draft that cites elsewhere, is checked against all passages.
+- **Sentences:** a sentence ends at a line break, or at `.`, `!` or `?` unless a lower-case letter follows, or a digit follows anything but a citation. Citations right after the end (`… notice. [S1]`) belong to the sentence before them, unless a lower-case word follows. Several citations may be separated by commas or semicolons (`[S1], [S2]`).
+- **Citations:** a draft with no citation at all is flagged (`no citation`), even when its quotes and facts match. An `[S1]` inside a quote does not count. An `[S5]` when four passages were given is flagged.
+- **Passage flags** are about a ref, not the draft, for example a span that is too wide or has changed since `strata_ask`: pass the refs exactly as `strata_ask` returned them and verify again.
+- The result is `verified` with a `receipt_id` (open it with `strata_get_receipt`, or from a terminal with `stratakb receipt <id>`, which marks each quote `>>> <<<` in its context; `--json` prints the tool's response), `flagged` with up to 50 flags such as `"13 days" not found in S1–S4`, or `nothing_checked` with a `note` and no receipt, when the draft cites passages but holds no quote or fact. Any flag wins over `nothing_checked`. Drafts are capped at 50,000 characters and 50 passages.
+- A receipt issued before `nothing_checked` existed, for a draft with no quotes and no facts, keeps `verified`. Opening it adds a `verification_note`: "Nothing was checked: this draft had no quotes and no facts, so this receipt does not show the answer is right." `stratakb receipt` prints it after the Verification line.
 - The checks run in Python, without a model, so nothing leaves the machine. They catch a changed quote or fact, not a paraphrase that changes the meaning without changing a fact.
 
 ## Parameters
@@ -294,7 +332,11 @@ With `LEARNING_ENABLED=true` (the default), StrataKB records each search and lea
 - **Layer switches.** A question repeated in another layer teaches routing.
 - **Explicit feedback.** Ratings from `strata_feedback`.
 
-From these it learns synonyms, query rewrites that worked, and which layers a kind of question belongs to. A proven rewrite is reused without calling the language model. `strata_learning_stats` shows what has been learned, and `strata_reset_learning` (admin) clears it.
+From these it learns synonyms, query rewrites that worked, and which layers a kind of question belongs to. A proven rewrite is reused without calling the language model.
+
+A synonym comes only from a rephrased question close to the one before it, compared on content words (stopwords left out), when exactly one content word of the first question is missing from the second. A pair must be seen twice in the promoter's lookback window before it is learned. A rewording that shares no content word with the first question teaches nothing. Pairs learned by older versions under the looser rule stop being applied and are deleted on the next promoter run.
+
+`strata_learning_stats` shows what has been learned, each synonym with its layer and how often it was seen (`usage_count`). `strata_reset_learning` (admin) clears it. A layer reset keeps the history and does not reach synonyms stored with no layer, so a pair with enough evidence is learned again on the next promoter run; use the global reset to remove a bad synonym for good.
 
 ```mermaid
 flowchart LR

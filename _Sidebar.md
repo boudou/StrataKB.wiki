@@ -10,6 +10,10 @@
 - [Asking and Searching](Asking-and-Searching)
 - [Roles and Audit](Roles-and-Audit)
 
+**Reference**
+- [Configuration](Configuration)
+- [Tools](Tools)
+
 **Help**
 - [Troubleshooting](Troubleshooting)
 - [Glossary](Glossary)

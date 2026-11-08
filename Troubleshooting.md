@@ -29,7 +29,7 @@ Settings are no longer read from `./.env`. When the server finds a `./.env` it d
 
 When `STRATAKB_CONFIG` names a file that does not exist, the server logs `config_file_not_found` and carries on without it; `stratakb add` refuses with `config_not_found` (exit code 2). Fix the path or unset `STRATAKB_CONFIG`.
 
-A config file edited while the server runs changes nothing for `strata_admin_health`, `strata_search`, `strata_ask`, query rewriting or the query embedding until you restart the server. `strata_ingest_documents`, `strata_apply_preset` and the role check read the files on each call.
+A config file edited while the server runs changes nothing for `strata_admin_health`, `strata_search`, `strata_ask`, query rewriting or the query embedding until you restart the server. `strata_ingest_documents` and `strata_apply_preset` read the files on each call. The user and role (`STRATA_USER`, `STRATA_ROLE`) are read once, when the server starts: restart it after changing either.
 
 ## Connection refused on port 5433
 
@@ -67,7 +67,7 @@ Extractive answers score sentences with the reranking model, even with `RERANKIN
 
 ## A PDF ingested but returns nothing
 
-The PDF is probably scanned, so it has little or no text layer. A PDF with some text is stored and reported as flagged (`files_flagged`, reason `probably_scanned`); one with no text at all is skipped (`no_text`). Run it through an OCR tool such as `ocrmypdf` and ingest the result.
+The PDF is probably scanned, so it has little or no text layer. A PDF where more than half the pages hold an image and under 200 characters of text is stored and reported as flagged (`files_flagged`, reason `probably_scanned`); one with no text at all is skipped (`no_text`). Run it through an OCR tool such as `ocrmypdf` and ingest the result.
 
 ## The PEPs example checks out nothing
 
