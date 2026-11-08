@@ -42,7 +42,7 @@ Add an entry like this to your client's MCP configuration. Many clients read a p
 - `python -m stratakb` and the `stratakb` command start the same server; `"args": ["run", "--directory", "/path/to/StrataKB", "stratakb"]` works too.
 - `STRATA_USER` is the name that appears in the audit log. The user record is created the first time `strata_whoami` is called.
 - `STRATA_ROLE` is `viewer`, `operator` or `admin`. See [Roles and Audit](Roles-and-Audit).
-- Leave out `READONLY_DATABASE_URL` if you don't need the SQL tools; without it they are not offered. `stratakb db up` creates no `strata_readonly` role: apply `db/03_readonly_role.sql` first, or the tools stay off and `strata_admin_health` says why under `sql_tools`.
+- Leave out `READONLY_DATABASE_URL` if you don't need `strata_db_query` and `strata_db_explain`; without it those two are not offered (the schema, sample-chunk and vector-stats tools still are). `stratakb db up` creates no `strata_readonly` role: apply `db/03_readonly_role.sql` first, or the two stay off and `strata_admin_health` says why under `sql_tools`.
 - Keep this file out of version control if it holds real passwords.
 
 ## Startup time

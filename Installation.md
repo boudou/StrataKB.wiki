@@ -43,7 +43,7 @@ This starts PostgreSQL 16 with pgvector in the Docker container `stratakb-db`, o
 - If it prints a `DATABASE_URL=` line, your settings point at another database: put that line where it says.
 - With no `docker` on `PATH`, or the Docker daemon not running, it exits with code 3 and says which.
 
-It creates no `strata_readonly` role, so the SQL inspection tools stay off until you apply `db/03_readonly_role.sql` (see [Roles and Audit](Roles-and-Audit#read-only-sql)).
+It creates no `strata_readonly` role, so `strata_db_query` and `strata_db_explain` stay off until you apply `db/03_readonly_role.sql` (see [Roles and Audit](Roles-and-Audit#read-only-sql)); the other `strata_db_*` tools work without it.
 
 ### Docker Compose, for development
 

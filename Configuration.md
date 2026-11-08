@@ -66,6 +66,6 @@ Copy `.env.example` to the user config file to start.
 | `LEARNING_MIN_SUCCESS_RATE` | `0.6` | Lowest success rate for a learned rewrite to be used |
 | `LEARNING_REWRITE_BYPASS_THRESHOLD`, `LEARNING_REWRITE_BYPASS_MIN_SAMPLES` | `0.85`, `5` | A learned rewrite at or above this success rate and sample count skips the rewrite model |
 | `STRATA_LOCAL_ONLY` | `false` | Refuse to start while any provider would send content off this machine, and load models from local files only; see [Where your data goes](Installation#where-your-data-goes) |
-| `LOG_LEVEL` | `INFO` | Structured JSON logs on stderr |
+| `LOG_LEVEL` | `INFO` | Logs on stderr: JSON lines, or readable console lines at `DEBUG` |
 
 Changing the embedding model takes a re-embed of every layer; see [Changing the embedding model](Layers-and-Presets#changing-the-embedding-model).

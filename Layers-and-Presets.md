@@ -97,7 +97,7 @@ Files whose names look like secrets are skipped without being opened, on every r
 | JSON | One readable text per file, then size |
 | XSD | One chunk per complex type or element group |
 | XML (other than XSD) | One readable text per file, then size |
-| OpenAPI and AsyncAPI YAML | One chunk per OpenAPI operation, or per AsyncAPI channel; an OpenAPI schema lists its first 15 properties (a longer one is flagged `truncated`) |
+| OpenAPI and AsyncAPI YAML | An overview chunk, then one chunk per OpenAPI operation, or per AsyncAPI channel and operation; an OpenAPI schema lists its first 15 properties (a longer one is flagged `truncated`) |
 | Other YAML | One text per file, then size |
 
 Each stored chunk is the document's own text as its parser extracted it. Where the chunk sits (`[layer > file > headings]` for Markdown and HTML, `[layer > file > Page N]` otherwise) is added only to the text that is embedded, so semantic search keeps the context while results and keyword search see only the document's words. A Markdown or HTML section holds its own heading once; the heading chain is in the chunk's `section_path` metadata. Chunks stored by earlier versions keep their bracketed prefix until their file is ingested again.
