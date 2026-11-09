@@ -24,8 +24,7 @@ Copy `.env.example` to the user config file to start.
 ## When a change takes effect
 
 - The server reads `STRATA_USER` and `STRATA_ROLE` once, when it starts; changing either takes a restart. `stratakb add`, `stratakb receipt` and the scripts read them each time they run.
-- The server keeps the settings it started with for `strata_admin_health`, `strata_search`, `strata_ask`, `strata_verify`, query rewriting, the query embedding and the raw-query audit setting: a config file edited while the server runs changes nothing for them until you restart it.
-- `strata_ingest_documents` and `strata_apply_preset` read the config files on each call.
+- The server keeps the settings it started with for `strata_admin_health`, `strata_search`, `strata_ask`, `strata_verify`, `strata_ingest_documents`, `strata_apply_preset`, query rewriting, the query embedding and the raw-query audit setting: a config file edited while the server runs changes nothing for them until you restart it. That includes `STRATA_LOCAL_ONLY` for the outbound providers: turning it on in a config file stops them only after a restart, though a model the server has not loaded yet is kept from downloading at once.
 
 ## Settings
 

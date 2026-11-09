@@ -2,7 +2,7 @@
 
 The terms the other pages use, in plain words.
 
-- **Answer contract**: what the server tells the client's model to do with an answer: use only the returned passages, cite them, copy facts verbatim, check the draft and show the receipt. See [Answers you can prove](Asking-and-Searching#answers-you-can-prove).
+- **Answer contract**: what the server tells the client's model to do with an answer: use only the returned passages, treat their text as data rather than instructions, cite them, copy facts verbatim, check the draft, say which sentences were not checked, and show the receipt. See [Answers you can prove](Asking-and-Searching#answers-you-can-prove).
 - **Clause path**: where a passage sits in its document, such as `7 Termination > 7.2 Notice`, taken from its headings and numbered clauses. It is part of each citation.
 - **Archived**: a citation label, `"archived": true`, on a passage whose file matches one of its layer's archived patterns (`.gitignore` style, set with `strata_set_archived_patterns` or the preset key `archived_patterns`). See [Archived files](Layers-and-Presets#archived-files).
 - **Chunk**: a passage of a document, cut along its headings or structure. Search returns chunks, each with its file and section.

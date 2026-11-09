@@ -29,7 +29,7 @@ Settings are no longer read from `./.env`. When the server finds a `./.env` it d
 
 When `STRATAKB_CONFIG` names a file that does not exist, the server logs `config_file_not_found` and carries on without it; `stratakb add` refuses with `config_not_found` (exit code 2). Fix the path or unset `STRATAKB_CONFIG`.
 
-A config file edited while the server runs changes nothing for `strata_admin_health`, `strata_search`, `strata_ask`, query rewriting or the query embedding until you restart the server. `strata_ingest_documents` and `strata_apply_preset` read the files on each call. The user and role (`STRATA_USER`, `STRATA_ROLE`) are read once, when the server starts: restart it after changing either.
+A config file edited while the server runs changes nothing for `strata_admin_health`, `strata_search`, `strata_ask`, `strata_ingest_documents`, `strata_apply_preset`, query rewriting or the query embedding until you restart the server. That includes `STRATA_LOCAL_ONLY` for the outbound providers: turning it on stops them only after a restart, though a model the server has not loaded yet is kept from downloading at once. The user and role (`STRATA_USER`, `STRATA_ROLE`) are read once, when the server starts: restart it after changing either.
 
 ## Connection refused on port 5433
 
@@ -44,7 +44,7 @@ The server brings the schema up to date by itself: at startup, and before `strat
 
 If the database user may not change the schema, the server logs `db_migration_failed` and `stratakb add` exits with code `3` (`schema`). The message names the SQL file to apply as the database owner with `psql -f`, or the privilege the user is missing. A schema update that waits more than 30 seconds for a lock (another StrataKB process updating the schema, or a long session on a table it changes) stops and names the lock; run it again once the other process is done.
 
-If it refuses to set up the schema in `postgres` or a `template…` database, `DATABASE_URL` names the wrong database. Create one for StrataKB (`CREATE DATABASE strata;`) and point `DATABASE_URL` at it; the log line `setting_up_database` (and `stratakb add` on stderr) shows which `host:port/database` it is about to set up.
+If it refuses to set up the schema in `postgres` or a `template…` database, `DATABASE_URL` names the wrong database. Create one for StrataKB (`CREATE DATABASE strata;`) and point `DATABASE_URL` at it; the log line `setting_up_database` (and `stratakb add` on stderr) shows which `host:port/database` it is about to set up (`unknown host` when the URL cannot be read safely: percent-encode the password).
 
 If the update keeps saying the read-only grants are still there after `06_readonly_grants.sql` ran, `strata_readonly` gets that access another way: from a `PUBLIC` grant or a role it belongs to, such as `pg_read_all_data`. 06 does not remove those; revoke them by hand as the database owner.
 
