@@ -25,7 +25,7 @@ It creates one layer for the folder, named after it, and ingests what it finds. 
 ```mermaid
 flowchart LR
     cmd["stratakb add &lt;folder&gt;"] --> plan["Plan: which layer,<br/>which files, what changed"]
-    cmd -->|"STRATA_LOCAL_ONLY on and<br/>embedding leaves the machine"| stop
+    cmd -->|"STRATA_LOCAL_ONLY on and embedding<br/>leaves the machine, or embedding<br/>not set up (unknown backend, no key)"| stop
     plan -->|"broad path or<br/>large run"| ask{"Confirmed?<br/>prompt, --allow-broad, --yes"}
     ask -->|"no"| stop["Refuse, nothing written<br/>(exit 2)"]
     ask -->|"yes"| apply
@@ -66,7 +66,7 @@ Some runs need a yes first. At a terminal the command asks; in a script it refus
 | --- | --- |
 | `0` | Done |
 | `1` | Some files failed (the rest are stored), or an unexpected error (`internal_error`) |
-| `2` | Refused (including `local_only`) or a usage error; nothing written |
+| `2` | Refused (including `local_only` and `embedding_setup`) or a usage error; nothing written |
 | `3` | The database is unreachable, or its schema can't be updated |
 | `130` | Interrupted; stored files stay, and the next run carries on |
 
@@ -237,7 +237,7 @@ flowchart TD
     s -->|no| k["Skip, report the download link"]
 ```
 
-**structure_patterns** are for sections named by identifiers no generic rule can know, such as the SEPA rulebook attributes `AT-44`. These regular expressions are matched at the start of a line, past any indent and against its first 200 characters. Every line one matches starts a section one level below the innermost open heading or clause, labelled by the pattern's named group `label` or by the whole match. A pattern that does not compile, that matches an empty line, or that repeats a repeated part (such as `(\w+\s?)*`) is refused when the preset is loaded. The check is strict and also refuses some harmless patterns, such as `(x+y)*z`. A layer that already holds an unsafe pattern, from an older version or a restore, skips it at search and at ingest and logs `unsafe_structure_pattern`; the form a question runs, the `label` group alone, is checked too. The same patterns serve exact lookups: asking `strata_search` or `strata_ask` to "show AT-R051" finds that section in the layers searched. The SEPA preset ships one for rulebook attribute definitions, and the ISO 20022 preset one for message identifiers.
+**structure_patterns** are for sections named by identifiers no generic rule can know, such as the SEPA rulebook attributes `AT-44`. These regular expressions are matched at the start of a line, past any indent and against its first 200 characters. Every line one matches starts a section one level below the innermost open heading or clause, labelled by the pattern's named group `label` or by the whole match. A pattern that does not compile, that matches an empty line, or that repeats a repeated part (such as `(\w+\s?)*`) is refused when the preset is loaded. The check is strict and also refuses some harmless patterns, such as `(x+y)*z`. A layer that already holds an unsafe pattern, from an older version or a restore, skips it at search and at ingest and logs `unsafe_structure_pattern` with the layer; the form a question runs, the `label` group alone, is checked too. The same patterns serve exact lookups: asking `strata_search` or `strata_ask` to "show AT-R051" finds that section in the layers searched. The SEPA preset ships one for rulebook attribute definitions, and the ISO 20022 preset one for message identifiers.
 
 The **answer_mode** says how the layer's questions are to be answered: `grounded` (the default), where your client writes the answer from the cited passages, or `extractive`, for layers where paraphrase is not acceptable, answered with the document's own sentences. Any other value is refused. Applying a preset again sets the mode of an existing layer when the preset gives one (a preset without `answer_mode` leaves it alone), and `strata_list_knowledge_layers` shows it. `strata_create_knowledge_layer` takes the same `answer_mode`. When a passage an answer returns comes from an extractive layer, `strata_ask` answers with the document's own sentences and a receipt; see [Extractive answers](Asking-and-Searching#extractive-answers). The SEPA and ISO 20022 example presets set `answer_mode: grounded`, so applying them again resets a layer that was set to extractive some other way. Change the value in the preset to keep it.
 
@@ -249,6 +249,8 @@ The description is used twice: it tells people what the layer holds, and it tell
 
 Routing patterns are Python regular expressions, matched without regard to case. Write them for the words that only appear in questions about that layer, such as identifiers, product names and acronyms. Patterns that match common words send every question to the layer. You can check routing by asking a question without `layers` and looking at which layers the response lists. A layer made with `stratakb add` has no routing patterns; use a preset when you want them. Only a question's first 2,000 characters are read. A pattern that does not compile or that repeats a repeated part (such as `(\w+\s?)*`) is refused when the layer is created or updated or the preset is loaded, and skipped with a warning if a layer already holds one.
 
+Routing, structure and archived patterns are all refused when longer than 500 characters, when they hold a NUL or a lone surrogate (shown escaped in the message), or when Python warns about them, such as the POSIX class `[[:alpha:]]`, which a later Python may read as a nested set. A preset's YAML error suggests quoting a value only when it starts with `*` or `!` on that line.
+
 ## Archived files
 
 A layer can hold a list of path patterns saying which of its files are archived. Citations of those files then carry `"archived": true` (see [Dates and labels](Asking-and-Searching#dates-and-labels)). The label is worked out on every ask, so changing the patterns needs no new ingest, and it changes no ranking.
@@ -256,7 +258,7 @@ A layer can hold a list of path patterns saying which of its files are archived.
 - Set them with `strata_set_archived_patterns` (admin) or the preset key `archived_patterns`. A preset without the key leaves the layer's patterns alone, and `[]` clears them; so does an empty list passed to the tool.
 - Patterns are written as in `.gitignore`, not as regular expressions: `archive/` for a folder, `*-2024.md`, `!keep.md` to take a file back. The last match wins, so the order counts.
 - Each pattern is matched against the file's path relative to the folder ingested, letter case included. In a preset with several source groups, `rulebooks/archive/` matches nothing: write `archive/`.
-- A pattern is refused when it cannot compile, when it matches nothing (a comment, `/`, an open `[`), when it holds a line break or a NUL, or when it has more than three wildcards (`**` as a path segment counts as one, any other star one each).
+- A pattern is refused when it cannot compile, when it matches nothing (a comment, `/`, an open `[`), when it holds a line break, or when it has more than three wildcards (`**` as a path segment counts as one, any other star one each).
 - Viewers and operators see the label, but not the patterns: layer listings show them to admins only.
 - This is not the layer's `archived` status, which covers the whole layer.
 
@@ -298,6 +300,6 @@ Update `EMBEDDING_BACKEND`, `EMBEDDING_MODEL` and `EMBEDDING_DIMENSIONS` (and `E
 
 ## Moving a layer
 
-`scripts/backup_restore.py` backs up the whole database, or exports and imports a single layer. A layer export holds its configuration, file tracking, stored document text and chunks, so adding the same folder again after an import finds its files unchanged. Receipts are only in a full backup. An export keeps the folder's absolute path. When the folder sits elsewhere on the target machine, run `import-layer` there with `--root <folder>`. An import stops, changing nothing, when another layer holds the folder it would use (it names that layer; `--root` with a free folder gets past this), and when the file has a newer export format than the script reads. Before running anything, `import-layer` drops routing and structure patterns the server would refuse, and names each one ahead of the confirmation. The current export format is 5. Older formats still import: a file without dates gets them when the folder is added again, one without `supersedes` values gets them when a file changes or the layer is rebuilt, and one without archived patterns leaves the layer with none.
+`scripts/backup_restore.py` backs up the whole database, or exports and imports a single layer. A layer export holds its configuration, file tracking, stored document text and chunks, so adding the same folder again after an import finds its files unchanged. Receipts are only in a full backup. An export keeps the folder's absolute path. When the folder sits elsewhere on the target machine, run `import-layer` there with `--root <folder>`. An import stops, changing nothing, when another layer holds the folder it would use (it names that layer; `--root` with a free folder gets past this), and when the file has a newer export format than the script reads. Before running anything, `import-layer` drops routing and structure patterns that do not compile or that repeat a repeated part, and names each one ahead of the confirmation (the 500-character, lone-surrogate and Python-warning checks are not applied on import). The current export format is 5. Older formats still import: a file without dates gets them when the folder is added again, one without `supersedes` values gets them when a file changes or the layer is rebuilt, and one without archived patterns leaves the layer with none.
 
 **Import only files you made or trust.** `restore` and `import-layer` feed the file to `psql` with the database owner's rights, so a crafted file can do anything in the database.

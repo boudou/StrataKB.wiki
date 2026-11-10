@@ -40,6 +40,7 @@ Copy `.env.example` to the user config file to start.
 | `EMBEDDING_BASE_URL` | | `openai` backend: an OpenAI-compatible server, ending in `/v1` (for example `http://127.0.0.1:11434/v1`); empty means OpenAI. See [Embeddings from a model server](Connecting-a-Client#embeddings-from-a-model-server) |
 | `EMBEDDING_API_KEY` | | Key for `EMBEDDING_BASE_URL`, only if the server asks for one; a local server usually needs none (requests then carry no `Authorization` header) |
 | `OPENAI_API_KEY` | | Needed for the `openai` backend without `EMBEDDING_BASE_URL`; never sent to that server |
+| `OPENAI_BASE_URL`, `ANTHROPIC_BASE_URL` | | Read by the OpenAI and Anthropic SDKs: where `openai` embeddings without `EMBEDDING_BASE_URL`, and Anthropic query rewriting, are sent. `STRATA_LOCAL_ONLY` checks them too |
 | `QUERY_REWRITE_PROVIDER` | `anthropic` | Who rewrites questions in `strata_ask`: `anthropic`, or `openai_compatible` (the endpoint in `QUERY_REWRITE_BASE_URL`); see [Query rewriting](Asking-and-Searching#query-rewriting) |
 | `ANTHROPIC_API_KEY` | | Turns on query rewriting with the `anthropic` provider |
 | `QUERY_REWRITE_BASE_URL` | | `openai_compatible` provider: an OpenAI-compatible chat endpoint, ending in `/v1` (for example `http://127.0.0.1:11434/v1`) |
