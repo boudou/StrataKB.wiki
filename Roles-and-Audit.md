@@ -44,6 +44,8 @@ Opening a receipt (`strata_get_receipt`, the `strata://receipts/{receipt_id}` re
 
 Each `strata_apply_preset` run writes one entry with the layer, whether it was created, updated or already up to date, the names of the settings that changed (never their values) and the number of documents and chunks ingested. A refused run writes none.
 
+`scripts/apply_preset.py` writes the same `set_archived_patterns` and `apply_preset` entries as `strata_apply_preset`, under the tool name `script:apply_preset` and the user in `STRATA_USER`. A dry run writes none.
+
 `strata_set_archived_patterns` writes a `set_archived_patterns` entry with the layer and the patterns. `strata_apply_preset` writes one too when a preset changes a layer's archived patterns, or creates a layer with some.
 
 ## Read-only SQL

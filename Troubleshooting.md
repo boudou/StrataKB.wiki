@@ -63,7 +63,7 @@ Restart StrataKB after the fix to check again. `unchecked` means the check could
 
 ## Extractive mode needs the reranker model
 
-Extractive answers score sentences with the reranking model, even with `RERANKING_ENABLED=false`. When it cannot load, `strata_ask` reports this error. On a machine that may download, run `uv run hf download cross-encoder/ms-marco-MiniLM-L-6-v2`, or set `RERANKING_MODEL` to a folder that holds the model.
+Extractive answers score sentences with the reranking model, even with `RERANKING_ENABLED=false`. When it cannot load, `strata_ask` reports this error. On a machine that may download, run `uv run hf download` with the model `RERANKING_MODEL` names (`cross-encoder/ms-marco-MiniLM-L-6-v2` by default), or set `RERANKING_MODEL` to a folder that holds the model.
 
 ## A PDF ingested but returns nothing
 

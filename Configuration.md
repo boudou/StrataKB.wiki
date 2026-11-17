@@ -52,8 +52,8 @@ Copy `.env.example` to the user config file to start.
 | `HYBRID_KEYWORD_SLOTS` | `1` | Results kept for the best full-text matches, so an exact term the embedding misses still comes back (at most `top_k` − 1; `0` turns it off) |
 | `HNSW_EF_SEARCH` | `40` | Recall versus latency for the vector index |
 | `RERANKING_ENABLED` | `true` | Cross-encoder reranking in `strata_ask`. Extractive answers score their sentences with the same model even when this is off |
-| `RERANKING_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Reranker |
-| `RERANKING_CANDIDATE_MULTIPLIER` | `3` | `strata_ask` reranks `top_k` times this many candidates |
+| `RERANKING_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Reranker. On a machine with a GPU, `Alibaba-NLP/gte-reranker-modernbert-base` ranks better and refuses more (about 575 MB, about 15 seconds a question on a laptop CPU). Each model has its own pool and [confidence thresholds](Asking-and-Searching#confidence); any other model uses the default's and logs `uncalibrated_reranker` |
+| `RERANKING_CANDIDATE_MULTIPLIER` | the model's own | `strata_ask` reranks `top_k` times this many candidates, at most 50. Unset, the model's own pool: 1 for the default, 3 for gte. Set it (1 to 5) to override that for any model |
 | `ANSWER_TOKEN_BUDGET` | `1500` | How much text `strata_ask` returns: the best passages that fit this many tokens (about four characters each), citations included; the first passage always comes back. It also sets how long an exact clause `strata_verify` accepts can be |
 | `CACHE_ENABLED`, `CACHE_TTL_SECONDS` | `true`, `600` | Query result cache, cleared whole when any server process changes a layer (checked at most every 2 seconds) |
 | `CACHE_MAXSIZE` | `500` | Query results kept in the cache |

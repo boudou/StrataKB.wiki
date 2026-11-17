@@ -166,7 +166,7 @@ flowchart TD
 
 - **A cut clause.** A clause the question names that is over its share of `ANSWER_TOKEN_BUDGET` comes back from its start, cut at a word. A grounded answer is then `partly_found`, with a `note` naming the clause and the file; an extractive answer says so in its own `note`; a `strata_search` result has `"cut": true` and its `status` stays `ok`. A clause of 200 characters or less is never cut. The missing part can reverse what is there, so read the whole clause in the file.
 - **More clauses than fit.** The budget is shared in order: each named clause gets what is left, divided by the clauses still to fit, after keeping room for the first 200 characters (cut at a word) of every later clause. A clause that no longer fits is left out whole, and so is any clause after it. A `found` answer then becomes `partly_found`, and the `note` gives the count and each clause and file, in both modes; an extractive `not_found` stays `not_found` and keeps the note. At most 10 matches are read, in the order of the references and then by file path; past that the note gives the count of matching sections not read, with "at least" when the count stopped at the limit of 50 candidate sections, and suggests asking about fewer clauses at a time (when the question named more than one) or naming a layer (when it named none). When the candidate limit was hit but everything kept was read, the note says more sections may match. Only the first 10 references in a question are looked up; the note names the others as written. The note is not counted against the budget. `strata_search` returns up to 10 exact results, with the same top-level `note`: the count of matching sections it did not return, and the references it did not look up.
-- **Names no passage holds.** `strata_ask` picks out the names a question asks about: dotted names (`asyncio.TaskPool`), `snake_case`, `CamelCase`, `__dunder__` names, bracketed keys (`config["timeout"]`), codes (`AC04`, `AT-44`, `pacs.008`), words of 8 or more capitals (`PYTHONHASHSEED`, `HEALTHCHECK`) and numbered references (`PEP 8`, `RFC 2119`), up to 10. Shorter capitals (`HTTP`, `JSON`, `SEPA`) are acronyms, not names, and in a question written in capitals no word counts for being in capitals. Ordinary words, clause references (`clause 2.2`, `7.2.1`) and account numbers are never names. A name matches without case or spacing, in the passage text or its file path, so `PEP 8` also matches `PEP8` and `pep-0008`. When some are missing, a `found` answer becomes `partly_found`; when none is there, the answer is `not_found`, unless the question also named a clause that came back. The `note` names the missing ones, and a grounded `not_found` with passages adds "The passages are related text, not the answer." In extractive mode the check also counts the chosen sentences and runs before a receipt is issued. `strata_search` does not check names.
+- **Names no passage holds.** `strata_ask` picks out the names a question asks about: dotted names (`asyncio.TaskPool`), `snake_case`, `CamelCase`, `__dunder__` names, bracketed keys (`config["timeout"]`), codes (`AC04`, `AT-44`, `pacs.008`), words of 8 or more capitals (`PYTHONHASHSEED`, `HEALTHCHECK`), shorter capitals written as a setting (`$PGHOST`, `${PGHOST}`, `%APPDATA%`, `export PGHOST`, `PGHOST=`, `the PGHOST variable`) and numbered references (`PEP 8`, `RFC 2119`), up to 10. Other short capitals (`HTTP`, `JSON`, `SEPA`) are acronyms, not names, and emphasis words (`REQUIRED`, `OPTIONAL`, `IMPORTANT`, `DEPRECATED`) never are. In a question written in capitals (at least two words such as `HOW` and `THE`, or three words or more, every one in capitals) no word counts for being in capitals. Ordinary words, clause references (`clause 2.2`, `7.2.1`) and account numbers are never names. A name matches without case or spacing, in the passage text or its file path, so `PEP 8` also matches `PEP8` and `pep-0008`. When some are missing, a `found` answer becomes `partly_found`; when none is there, the answer is `not_found`, unless the question also named a clause that came back. The `note` names the missing ones, and a grounded `not_found` with passages adds "The passages are related text, not the answer." In extractive mode the check also counts the chosen sentences and runs before a receipt is issued. `strata_search` does not check names.
 
 ### Extractive answers
 
@@ -222,7 +222,7 @@ flowchart TD
 - **`status`** is judged on the sentences, on the same thresholds as above. `not_found` means no sentence that can be quoted scored at or above the threshold, which is the medium one of [Confidence](#confidence) and just as provisional.
 - **A clause the question names** (`clause 7.2`) is quoted sentence by sentence up to the budget, without needing the model. When part of it is left out, because a sentence is too long to quote or the rest is over the budget, the status is `partly_found` and a `note` names the clause and says why.
 - **Passages stored before documents were kept** cannot be quoted: when they are all that matched, the answer is `not_found` with the `note` "Re-ingest this layer to enable extractive answers."
-- **The model:** sentences are scored by the reranking model (`RERANKING_MODEL`), also when `RERANKING_ENABLED=false`. When it cannot load, the call fails with an error rather than answering without it.
+- **The model:** sentences are scored by the reranking model (`RERANKING_MODEL`), also when `RERANKING_ENABLED=false`, and a sentence is quoted when it reaches that model's `medium` mark (see [Confidence](#confidence)). When it cannot load, the call fails with an error rather than answering without it.
 - With `response_format: "detailed"` each sentence also has its `score`, and everything a detailed answer holds comes along, `passages` included.
 
 ## Checking a drafted answer
@@ -260,7 +260,7 @@ flowchart LR
 `strata_verify(draft, passages)`
 
 - `layers`: a list of layer names. Leave it out to let routing choose.
-- `top_k`: 1 to 50. Keep it low; large results fill the client's context. For `strata_ask` it bounds each search and the merged list; the token budget then decides how many of those passages come back.
+- `top_k`: 1 to 50. Keep it low; large results fill the client's context. For `strata_ask` it bounds the reranked list; each search fetches the reranker's pool, which is `top_k` with the default model (see [Confidence](#confidence)). The token budget then decides how many of those passages come back.
 - `metadata_filter`: exact matches on chunk metadata, such as `page` and `total_pages`, for example `{"page": "3"}`.
 - `mode`: `"extractive"` asks for the document's own sentences. `"grounded"` cannot loosen a result holding a passage from an extractive layer. See [Extractive answers](#extractive-answers).
 
@@ -304,8 +304,12 @@ flowchart TD
 
 | Basis | high | medium |
 | --- | --- | --- |
-| `rerank` | 0.8 | 0.5 |
+| `rerank`, `cross-encoder/ms-marco-MiniLM-L-6-v2` (default) | 0.8 | 0.5 |
+| `rerank`, `Alibaba-NLP/gte-reranker-modernbert-base` | 0.9 | 0.86 |
+| `rerank`, any other model | 0.8 | 0.5 |
 | `similarity` | 0.6 | 0.45 |
+
+The reranker thresholds were measured per model on a question set with known answers, so the same score can mean a different level with another model. Each model also reranks its own pool: `top_k` candidates for the default, 3 × `top_k` (at most 50) for gte. `RERANKING_CANDIDATE_MULTIPLIER` overrides the pool for any model. A model not in the table logs `uncalibrated_reranker` once.
 
 | Level | Means |
 | --- | --- |
