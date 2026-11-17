@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with `strata_admin_health`. It checks the database connection, pgvector and the schemas in one call, and reports the embedding checks (`embedding`), the SQL tools (`sql_tools`), the local-only switch and the outbound providers. From a terminal, `uv run stratakb add <folder>` reports config, local-only, database and schema problems through its message and [exit code](Layers-and-Presets#exit-codes).
+Start with `strata_admin_health`. It reports the StrataKB version (`version`), checks the database connection, pgvector and the schemas in one call, and reports the embedding checks (`embedding`), the SQL tools (`sql_tools`), the local-only switch and the outbound providers. From a terminal, `uv run stratakb add <folder>` reports config, local-only, database and schema problems through its message and [exit code](Layers-and-Presets#exit-codes).
 
 ```mermaid
 flowchart TD
@@ -64,7 +64,7 @@ Restart StrataKB after the fix to check again. `unchecked` means the check could
 
 ## Extractive mode needs the reranker model
 
-Extractive answers score sentences with the reranking model, even with `RERANKING_ENABLED=false`. When it cannot load, `strata_ask` reports this error. On a machine that may download, run `uv run hf download` with the model `RERANKING_MODEL` names (`cross-encoder/ms-marco-MiniLM-L-6-v2` by default), or set `RERANKING_MODEL` to a folder that holds the model.
+Extractive answers score sentences with the reranking model, even with `RERANKING_ENABLED=false`. When it cannot load, `strata_ask` fails with "Extractive mode needs the reranker model; see Troubleshooting." or, when reranking is on, "Reranking needs the reranker model; see Troubleshooting.", followed by the cause. On a machine that may download, run `uv run hf download` with the model `RERANKING_MODEL` names (`cross-encoder/ms-marco-MiniLM-L-6-v2` by default), or set `RERANKING_MODEL` to a folder that holds the model.
 
 ## A PDF ingested but returns nothing
 
@@ -88,4 +88,4 @@ Results are cached for `CACHE_TTL_SECONDS` (600 by default). A change to any lay
 
 ## Still stuck
 
-Set `LOG_LEVEL=DEBUG` and [open a bug report](https://github.com/boudou/StrataKB/issues/new?template=bug_report.md). Include the versions and the log lines around the error, after removing anything private.
+Set `LOG_LEVEL=DEBUG` and [open a bug report](https://github.com/boudou/StrataKB/issues/new?template=bug_report.md). Include the versions (`version` in `strata_admin_health` for StrataKB) and the log lines around the error, after removing anything private.

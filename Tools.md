@@ -36,7 +36,7 @@ flowchart LR
 | Tool | Role | What it does |
 | --- | --- | --- |
 | `strata_whoami()` | viewer | Your identity and role |
-| `strata_admin_health()` | viewer | Database, pgvector and schema status, the local-only switch, the providers that receive data, whether the SQL tools are on, and the embedding model and vector column checks |
+| `strata_admin_health()` | viewer | Database, pgvector and schema status, the StrataKB `version`, the local-only switch, the providers that receive data, whether the SQL tools are on, and the embedding model and vector column checks |
 | `strata_admin_audit_log(user_id, action, tool_name, from_date, to_date, limit=50)` | admin | Queries the audit log; every filter is optional |
 | `strata_admin_list_users()` | admin | Lists users and roles |
 | `strata_admin_update_role(user_external_id, new_role)` | admin | Changes a user's stored role |
@@ -57,6 +57,8 @@ flowchart LR
 - **`answer_from_documents`**: an MCP prompt with a `question` and optional comma-separated `layers`, walking the [answer contract](Asking-and-Searching#answers-you-can-prove). It reads no data and needs no role; the tools it names make their usual role checks.
 
 ## Notes
+
+**Tool hints.** Every tool declares MCP annotations, so a client can tell reading from changing. The search, ask, verify, receipt, listing, status, stats, health, whoami, audit, user list and database tools are read-only. `strata_create_knowledge_layer` writes without deleting; `strata_feedback` writes and is not idempotent. `strata_delete_knowledge_layer`, `strata_set_archived_patterns`, `strata_ingest_documents`, `strata_apply_preset`, `strata_reset_learning` and `strata_admin_update_role` are destructive (they replace or delete what is there) and idempotent. Every tool is marked closed-world; which outside services receive data depends on the settings and is listed by `strata_admin_health`.
 
 **The SQL tools** never run as the owner role. They are only registered when `READONLY_DATABASE_URL` is set, and at startup the server removes them again when that role is a superuser, a member of a superuser role, a member of `pg_read_server_files`, `pg_write_server_files`, `pg_execute_server_program` or `pg_signal_backend`, or cannot be checked within 5 seconds (for example, the database is unreachable or does not answer; restart the server once it is up). `strata_admin_health` says which applies under `sql_tools`. What the `strata_readonly` role can read is in [Read-only SQL](Roles-and-Audit#read-only-sql).
 
