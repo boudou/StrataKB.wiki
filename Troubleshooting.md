@@ -36,6 +36,7 @@ A config file edited while the server runs changes nothing for `strata_admin_hea
 - Start the database: `uv run stratakb db up`. It starts a stopped container and keeps its data. With the development `docker-compose.yml`, check `docker compose ps` instead.
 - `stratakb db up` says the port is in use: another database holds 5433, often the `docker compose` container `strata-postgres` (Docker Desktop says "Ports are not available"). Stop one of them, or pass `--port` when the container is first created. Both containers start again with Docker unless they were stopped, so with both on 5433 they race for the port at every Docker start; stop the one you don't use (`stratakb db down` or `docker compose stop`) and it stays stopped.
 - On Windows, use `127.0.0.1` rather than `localhost` in the database URLs. `localhost` can resolve to the IPv6 address `::1`, which some Docker setups don't forward.
+- A password or user name that holds `@`, `/`, `?` or `#` must be percent-encoded in `DATABASE_URL` (`%40`, `%2F`, `%3F`, `%23`). A URL with two `@` before the host is not read: the target shows as `unknown host`, and the "Can't reach the database" messages of `stratakb add` and `stratakb receipt` say to percent-encode them.
 - `stratakb add` exits with code `3` (`db_unreachable`) when it can't reach the database. The message names the database it tried and the config files it read; set `DATABASE_URL` or `STRATAKB_CONFIG`, or run `stratakb db up`, as the message says.
 
 ## A schema is missing
