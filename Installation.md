@@ -25,7 +25,7 @@ The defaults match the Docker database, so on your own machine you need no setti
 uv sync
 ```
 
-This also installs the `stratakb` command. `uv run stratakb add <folder>` adds a folder; `uv run stratakb receipt <id>` opens a receipt (`--json` for the tool's form); `uv run stratakb` (or `stratakb serve`, or `python -m stratakb`) starts the MCP server.
+This also installs the `stratakb` command. `uv run stratakb add <folder>` adds a folder; `uv run stratakb receipt <id>` opens a receipt (`--json` for the tool's form); `uv run stratakb --version` prints the version; `uv run stratakb` (or `stratakb serve`, or `python -m stratakb`) starts the MCP server.
 
 The server answers its client at once and, with the default local backend, loads the embedding model in the background; a search sent before the model is ready waits for it. The first start downloads the embedding model (about 420 MB) and the first `strata_ask` downloads the reranker (about 90 MB), both into your Hugging Face cache. After that, both load from the cache, and StrataKB works offline unless you turn on a provider listed in [Where your data goes](#where-your-data-goes). A model setting that names a folder (`EMBEDDING_MODEL=C:\models\mpnet`, `RERANKING_MODEL=/opt/models/reranker`) loads from that folder only: a folder that is missing or holds no model fails with a message naming the setting and the folder, and nothing is downloaded. With `HF_HUB_OFFLINE` or `TRANSFORMERS_OFFLINE` set, a model missing from the Hugging Face cache fails with a message naming that variable.
 

@@ -88,4 +88,4 @@ Results are cached for `CACHE_TTL_SECONDS` (600 by default). A change to any lay
 
 ## Still stuck
 
-Set `LOG_LEVEL=DEBUG` and [open a bug report](https://github.com/boudou/StrataKB/issues/new?template=bug_report.md). Include the versions (`version` in `strata_admin_health` for StrataKB) and the log lines around the error, after removing anything private.
+Set `LOG_LEVEL=DEBUG` and [open a bug report](https://github.com/boudou/StrataKB/issues/new?template=bug_report.md). Include the versions (`stratakb --version`, or `version` in `strata_admin_health`) and the log lines around the error, after removing anything private.
